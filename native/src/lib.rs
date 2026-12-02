@@ -12,6 +12,9 @@ use napi::Status;
 #[cfg(target_os = "windows")]
 mod windows_impl;
 
+#[cfg(target_os = "windows")]
+mod route_win;
+
 #[cfg(target_os = "macos")]
 mod macos;
 
@@ -573,6 +576,75 @@ pub fn set_desktop_background_color(color: String) -> napi::Result<()> {
         let _ = color;
         Err(napi::Error::from_reason(
             "Native desktop background color control is only available on Windows",
+        ))
+    }
+}
+
+/// Route Check: the route the IP stack picks for one destination address.
+/// `interface_index` is the interface it leaves through (match it against
+/// `NetInterfaceInfo.index` or `.ipv6_index`); `error` is set instead when
+/// the string isn't an IP or the stack has no route for it.
+#[napi(object)]
+pub struct RouteLookup {
+    pub address: String,
+    pub interface_index: Option<u32>,
+    pub next_hop: Option<String>,
+    /// The matched route, e.g. `104.16.0.0/12` or `0.0.0.0/0`.
+    pub prefix: Option<String>,
+    pub error: Option<String>,
+}
+
+/// Route Check: one network interface as `GetAdaptersAddresses` reports it.
+#[napi(object)]
+pub struct NetInterfaceInfo {
+    pub index: u32,
+    pub ipv6_index: u32,
+    /// Friendly name, e.g. `Wi-Fi` or `AmneziaVPN`.
+    pub name: String,
+    /// Driver description, e.g. `WireGuard Tunnel`.
+    pub description: String,
+    /// IANA ifType: 6 ethernet, 71 Wi-Fi, 53 proprietary virtual (Wintun,
+    /// TAP), 131 tunnel, 23 PPP, 24 loopback.
+    pub if_type: u32,
+    /// TUNNEL_TYPE; 0 when the interface isn't a system tunnel.
+    pub tunnel_type: u32,
+    pub up: bool,
+    /// Unicast addresses. Empty on the filter-driver pseudo-interfaces
+    /// (`Wi-Fi-QoS Packet Scheduler-0000` and the like) that ride along
+    /// with every real adapter.
+    pub addresses: Vec<String>,
+    pub dns_servers: Vec<String>,
+    pub ipv4_metric: u32,
+    pub ipv6_metric: u32,
+}
+
+/// Windows-only: the best route for each address, as the IP stack itself
+/// would choose it (`GetBestRoute2`). Read-only.
+#[napi]
+pub fn lookup_routes(addresses: Vec<String>) -> napi::Result<Vec<RouteLookup>> {
+    #[cfg(target_os = "windows")]
+    {
+        Ok(route_win::lookup_routes(addresses))
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = addresses;
+        Err(napi::Error::from_reason("lookup_routes is Windows-only"))
+    }
+}
+
+/// Windows-only: every network interface with its type, state and
+/// configured DNS servers (`GetAdaptersAddresses`). Read-only.
+#[napi]
+pub fn list_net_interfaces() -> napi::Result<Vec<NetInterfaceInfo>> {
+    #[cfg(target_os = "windows")]
+    {
+        route_win::list_net_interfaces()
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        Err(napi::Error::from_reason(
+            "list_net_interfaces is Windows-only",
         ))
     }
 }

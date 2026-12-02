@@ -48,9 +48,9 @@ Keep multiple-choice decks in Markdown. Open a deck in the palette to review due
 
 ## Command palette
 
-The palette is one small window that opens on a single module at a time: App Search, Window Switcher, Command Palette, User Commands or Flashcards. There is no combined "search everything" screen and no shared "open palette" hotkey; every module has its own.
+The palette is one small window that opens on a single module at a time: App Search, Window Switcher, Command Palette, User Commands, Flashcards or Route Check. There is no combined "search everything" screen and no shared "open palette" hotkey; every module has its own.
 
-- **Direct-launch hotkeys.** Each module with a palette view has a global hotkey, rebindable or clearable in Settings. Defaults: `Ctrl+Alt+Super+A` App Search, `Ctrl+Alt+Super+W` Window Switcher, `Ctrl+Alt+Super+P` Command Palette, `Ctrl+Alt+Super+U` User Commands, `Ctrl+Alt+Super+F` Flashcards. A hotkey must include a regular key; modifier-only chords are not accepted.
+- **Direct-launch hotkeys.** Each module with a palette view has a global hotkey, rebindable or clearable in Settings. Defaults: `Ctrl+Alt+Super+A` App Search, `Ctrl+Alt+Super+W` Window Switcher, `Ctrl+Alt+Super+P` Command Palette, `Ctrl+Alt+Super+U` User Commands, `Ctrl+Alt+Super+F` Flashcards. Route Check has none by default and opens from Command Palette. A hotkey must include a regular key; modifier-only chords are not accepted.
 - **Second press.** Pressing the hotkey again closes the palette. In Window Switcher it switches to the previous window instead.
 - **Opening from Keyboard Remap.** An `open_module` rule opens a module exactly as its hotkey would. The module's settings page shows which remap chords open it.
 - **Search.** App Search, Window Switcher and User Commands rank matches by where the typed characters land (word starts first, so acronyms work). App Search and Window Switcher fall back to a typo-tolerant search when nothing matches. Command Palette and Flashcards match by substring.
@@ -81,7 +81,7 @@ An alias is a short string attached to one result. Typing it exactly runs that r
 
 ## Modules
 
-Modules are switched on and off in Settings. On a fresh install App Search, Window Switcher, Command Palette, User Commands, Flashcards, Keyboard Remap, Auto Dark Mode and Notifications are on; Hotstrings, Ulanzi and Groq Transcription are off.
+Modules are switched on and off in Settings. On a fresh install App Search, Window Switcher, Command Palette, User Commands, Flashcards, Route Check, Keyboard Remap, Auto Dark Mode and Notifications are on; Hotstrings, Ulanzi and Groq Transcription are off.
 
 ### App Search
 
@@ -115,6 +115,7 @@ Built-in system commands and the user's own commands in one list. Every built-in
 - Power: *Shut down* and *Restart* (both ask for confirmation), *Sleep*, *Hibernate* (not offered on macOS).
 - Themes: *Themes on schedule* and *Toggle theme*, listed while Auto Dark Mode is on.
 - Keyboard Remap: *Edit Keyboard Remap rules* and *Reload Keyboard Remap rules*, listed while Keyboard Remap is on.
+- Network: *Check site route* opens Route Check, listed while Route Check is on.
 - User Commands: the user's commands, then *Create user command for <app>* and *Edit user commands*, listed while User Commands is on.
 
 ### User Commands
@@ -144,6 +145,19 @@ Multiple-choice quizzes over Markdown decks, with spaced repetition. Selecting a
 - Deck rows show the number of due cards and how many cards are mature (review interval of 21 days or more).
 - Settings: choose or reset the decks folder (default is `decks` in the settings folder), open it, reload decks.
 - Settings also keep an editable prompt file for generating decks with an LLM, with Copy, Edit and Reset buttons.
+
+### Route Check
+
+Shows whether traffic to a site goes through the VPN or directly. Made for split tunnelling by site list (AmneziaVPN and similar), where a site that loads strangely often has only some of its addresses in the list.
+
+- Type a domain, a URL or an IP address. The check runs once typing pauses.
+- The name is resolved by the system resolver. Every IPv4 and IPv6 address it returns is looked up in the system routing table: *Through VPN* or *Direct*, with the interface and the matched route.
+- The first row is the verdict for the site: *through VPN*, *direct*, or *mixed* when only some addresses go through the VPN. The result says when no VPN is connected. Addresses with no route (IPv6 on a computer without IPv6) are listed but not counted.
+- DNS rows show the servers set on each connected interface and whether their queries go through the VPN. Which server answered a given lookup is not shown.
+- A VPN interface is recognised by its type and names, not by one fixed name: Wintun / WireGuard / AmneziaWG, TAP, PPP and the adapters of common VPN clients on Windows; `utun`, `ipsec`, `ppp`, `tun` interfaces on macOS.
+- `Enter` copies the highlighted row: the address, the DNS servers, or the whole report from the verdict row.
+- It shows the system's path. Split tunnelling by application, and a browser's own Secure DNS, are not visible to it.
+- Read-only: it changes no routes, adapters or VPN settings. Windows reads the routing table through the native addon; macOS uses `route -n get`, `ifconfig` and `scutil --dns`.
 
 ### Keyboard Remap
 

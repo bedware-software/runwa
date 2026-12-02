@@ -10,6 +10,7 @@ import { createUserCommandsModule } from './user-commands'
 import { createAutoDarkModeModule } from './auto-dark-mode'
 import { createUlanziModule } from './ulanzi'
 import { createNotificationsModule } from './notifications'
+import { createRouteCheckModule } from './route-check'
 
 /**
  * Hard-coded module registration. Adding a new module is a one-file change:
@@ -21,7 +22,7 @@ import { createNotificationsModule } from './notifications'
  * window-switcher, command-palette), then the background services
  * (keyboard-remap, hotstrings), then settings-only / hotkey utilities
  * (user-commands, auto-dark-mode, ulanzi, groq-stt, notifications) in the
- * Other group.
+ * Other group. Route Check is a palette tool and sits with Flashcards there.
  */
 export async function registerModules(): Promise<void> {
   // Instantiate the non-command-palette modules first so we can harvest
@@ -32,6 +33,7 @@ export async function registerModules(): Promise<void> {
   const windowSwitcher = createWindowSwitcherModule()
   const userCommands = createUserCommandsModule()
   const flashcards = createFlashcardsModule()
+  const routeCheck = createRouteCheckModule()
   const keyboardRemap = createKeyboardRemapModule()
   const hotstrings = createHotstringsModule()
   const groqStt = createGroqSttModule()
@@ -44,6 +46,7 @@ export async function registerModules(): Promise<void> {
     windowSwitcher,
     userCommands,
     flashcards,
+    routeCheck,
     keyboardRemap,
     hotstrings,
     autoDarkMode,
@@ -63,6 +66,7 @@ export async function registerModules(): Promise<void> {
   moduleRegistry.register(commandPalette)
   moduleRegistry.register(userCommands)
   moduleRegistry.register(flashcards)
+  moduleRegistry.register(routeCheck)
   moduleRegistry.register(keyboardRemap)
   moduleRegistry.register(hotstrings)
   moduleRegistry.register(autoDarkMode)

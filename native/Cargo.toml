@@ -53,6 +53,10 @@ windows = { version = "0.58", features = [
   # Token duplication for the de-elevated launcher: reading our own
   # elevation state and borrowing the shell's primary token.
   "Win32_Security",
+  # Route Check: GetBestRoute2 / GetAdaptersAddresses, read-only.
+  "Win32_NetworkManagement_IpHelper",
+  "Win32_NetworkManagement_Ndis",
+  "Win32_Networking_WinSock",
 ] }
 # Ciantic/VirtualDesktopAccessor — the Rust crate tracks Windows 11's
 # undocumented IVirtualDesktopManagerInternal COM interface. Used by

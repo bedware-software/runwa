@@ -6,6 +6,7 @@ import Book from 'lucide-react/icons/book'
 import BookOpen from 'lucide-react/icons/book-open'
 import Check from 'lucide-react/icons/check'
 import CheckCircle2 from 'lucide-react/icons/circle-check'
+import CircleX from 'lucide-react/icons/circle-x'
 import Circle from 'lucide-react/icons/circle'
 import Clipboard from 'lucide-react/icons/clipboard'
 import Clock from 'lucide-react/icons/clock'
@@ -35,10 +36,13 @@ import Power from 'lucide-react/icons/power'
 import RefreshCw from 'lucide-react/icons/refresh-cw'
 import Replace from 'lucide-react/icons/replace'
 import Rocket from 'lucide-react/icons/rocket'
+import RouteIcon from 'lucide-react/icons/route'
 import RotateCcw from 'lucide-react/icons/rotate-ccw'
 import RotateCw from 'lucide-react/icons/rotate-cw'
+import Server from 'lucide-react/icons/server'
 import Settings from 'lucide-react/icons/settings'
 import Shield from 'lucide-react/icons/shield'
+import ShieldCheck from 'lucide-react/icons/shield-check'
 import SlidersHorizontal from 'lucide-react/icons/sliders-horizontal'
 import Square from 'lucide-react/icons/square'
 import SunMoon from 'lucide-react/icons/sun-moon'
@@ -55,8 +59,10 @@ const ICONS_BY_HINT = {
   book: Book,
   'book-open': BookOpen,
   'check-circle-2': CheckCircle2,
+  'circle-x': CircleX,
   clock: Clock,
   'folder-open': FolderOpen,
+  globe: Globe,
   'graduation-cap': GraduationCap,
   'hard-drive-download': HardDriveDownload,
   info: Info,
@@ -75,12 +81,16 @@ const ICONS_BY_HINT = {
   'refresh-cw': RefreshCw,
   replace: Replace,
   rocket: Rocket,
+  route: RouteIcon,
   'rotate-cw': RotateCw,
+  server: Server,
   settings: Settings,
   shield: Shield,
+  'shield-check': ShieldCheck,
   square: Square,
   'sun-moon': SunMoon,
-  terminal: Terminal
+  terminal: Terminal,
+  'triangle-alert': AlertTriangle
 } satisfies Record<string, LucideIcon>
 
 export function lucideIconFromHint(

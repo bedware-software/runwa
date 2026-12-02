@@ -797,9 +797,11 @@ export function PaletteApp() {
               onChange={setQuery}
               mode={activeMod ? <Badge>{activeMod.name}</Badge> : undefined}
               placeholder={
-                activeMod
-                  ? `Search ${activeMod.name.toLowerCase()}…`
-                  : 'Type a command or search…'
+                activeModuleId === 'route-check'
+                  ? 'Site or IP address…'
+                  : activeMod
+                    ? `Search ${activeMod.name.toLowerCase()}…`
+                    : 'Type a command or search…'
               }
             />
             {activeModuleId === 'window-switcher' &&

@@ -1,0 +1,247 @@
+import { app } from 'electron'
+import { execFile } from 'child_process'
+import { isIP } from 'net'
+import path from 'path'
+import { promisify } from 'util'
+import {
+  isMacTunnel,
+  isWindowsTunnel,
+  type AddressRoute,
+  type DnsEntry,
+  type Iface
+} from './report'
+
+/**
+ * Route Check's platform half. Read-only throughout: it asks the OS which
+ * interface a packet would leave through and what the interfaces are, and
+ * never touches routes, adapters or VPN settings.
+ *
+ *  - Windows: the native addon (`GetBestRoute2`, `GetAdaptersAddresses`).
+ *  - macOS: `route -n get`, `ifconfig` and `scutil --dns`.
+ */
+
+export interface NetworkProbe {
+  routes(addresses: readonly string[]): Promise<AddressRoute[]>
+  /** Names of the VPN interfaces that are up and have an address. */
+  vpnUp(): Promise<string[]>
+  /** Configured DNS servers, each with the route its queries take. */
+  dns(): Promise<DnsEntry[]>
+}
+
+// ── Windows ──────────────────────────────────────────────────────────────
+
+interface NativeRouteLookup {
+  address: string
+  interfaceIndex?: number
+  nextHop?: string
+  prefix?: string
+  error?: string
+}
+
+interface NativeNetInterface {
+  index: number
+  ipv6Index: number
+  name: string
+  description: string
+  ifType: number
+  tunnelType: number
+  up: boolean
+  addresses: string[]
+  dnsServers: string[]
+  ipv4Metric: number
+  ipv6Metric: number
+}
+
+interface NativeAddon {
+  lookupRoutes?(addresses: string[]): NativeRouteLookup[]
+  listNetInterfaces?(): NativeNetInterface[]
+}
+
+/** Same resolution as the other loaders; `require` caches the binary. */
+function loadAddon(): NativeAddon {
+  const nativePath = app.isPackaged
+    ? path.join(process.resourcesPath, 'native')
+    : path.join(app.getAppPath(), 'native')
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  return require(nativePath) as NativeAddon
+}
+
+/** Windows parks `fec0:0:0:ffff::1..3` on interfaces that have no DNS of their own. */
+function isPlaceholderDns(server: string): boolean {
+  return /^fec0:0:0:ffff::[123]$/i.test(server)
+}
+
+function isLinkLocal(address: string): boolean {
+  return /^169\.254\./.test(address) || /^fe80:/i.test(address)
+}
+
+/** An adapter that can actually carry traffic: up, with a usable address. */
+function isLive(i: NativeNetInterface): boolean {
+  return i.up && i.addresses.some((a) => !isLinkLocal(a))
+}
+
+/**
+ * Windows names adapters `Ethernet 3`, `Local Area Connection* 2` unless the
+ * driver or the user picks a name; for those the driver description (`Check
+ * Point Virtual Network Adapter For Endpoint VPN Client`) says more.
+ */
+function displayName(i: NativeNetInterface): string {
+  const generic = /^(ethernet|local area connection\*?)( \d+)?$/i.test(i.name)
+  return generic && i.description ? i.description : i.name
+}
+
+function toIface(i: NativeNetInterface): Iface {
+  return { name: displayName(i), description: i.description, tunnel: isWindowsTunnel(i) }
+}
+
+export function createWindowsProbe(): NetworkProbe {
+  const addon = (): Required<NativeAddon> => {
+    const mod = loadAddon()
+    if (typeof mod.lookupRoutes !== 'function' || typeof mod.listNetInterfaces !== 'function') {
+      throw new Error('the native addon predates Route Check; rebuild it')
+    }
+    return mod as Required<NativeAddon>
+  }
+
+  const routesWith = (
+    mod: Required<NativeAddon>,
+    interfaces: NativeNetInterface[],
+    addresses: readonly string[]
+  ): AddressRoute[] => {
+    const byIndex = new Map<number, NativeNetInterface>()
+    for (const i of interfaces) {
+      // Real adapters first: a filter-driver pseudo-interface never owns a route.
+      if (!byIndex.has(i.index)) byIndex.set(i.index, i)
+      if (i.ipv6Index && !byIndex.has(i.ipv6Index)) byIndex.set(i.ipv6Index, i)
+    }
+    return mod.lookupRoutes([...addresses]).map((r) => {
+      const i = r.interfaceIndex !== undefined ? byIndex.get(r.interfaceIndex) : undefined
+      if (!i) {
+        return { address: r.address, error: r.error ?? 'unknown interface' }
+      }
+      return { address: r.address, iface: toIface(i), nextHop: r.nextHop, prefix: r.prefix }
+    })
+  }
+
+  const liveInterfaces = (mod: Required<NativeAddon>): NativeNetInterface[] =>
+    mod.listNetInterfaces().filter((i) => i.addresses.length > 0)
+
+  return {
+    async routes(addresses) {
+      const mod = addon()
+      return routesWith(mod, liveInterfaces(mod), addresses)
+    },
+
+    async vpnUp() {
+      const mod = addon()
+      return liveInterfaces(mod)
+        .filter((i) => isLive(i) && isWindowsTunnel(i))
+        .map(displayName)
+    },
+
+    async dns() {
+      const mod = addon()
+      const interfaces = liveInterfaces(mod)
+      // Windows asks the servers of the interface with the lowest metric
+      // first and falls back to the others, so list them in that order.
+      const withDns = interfaces
+        .filter((i) => isLive(i) && !/loopback/i.test(i.description))
+        .map((i) => ({ i, servers: i.dnsServers.filter((s) => !isPlaceholderDns(s)) }))
+        .filter((x) => x.servers.length > 0)
+        .sort((a, b) => a.i.ipv4Metric - b.i.ipv4Metric)
+      return withDns.map(({ i, servers }) => ({
+        configuredOn: displayName(i),
+        servers: routesWith(mod, interfaces, servers)
+      }))
+    }
+  }
+}
+
+// ── macOS ────────────────────────────────────────────────────────────────
+
+const execFileAsync = promisify(execFile)
+
+async function run(cmd: string, args: string[]): Promise<string> {
+  const { stdout } = await execFileAsync(cmd, args, { timeout: 5000 })
+  return stdout
+}
+
+/** `route -n get` prints `   interface: en0`, `     gateway: 192.168.1.1`, … */
+function field(text: string, name: string): string | undefined {
+  const m = text.match(new RegExp(`^\\s*${name}:\\s*(\\S+)`, 'm'))
+  return m?.[1]
+}
+
+async function macRoute(address: string): Promise<AddressRoute> {
+  const family = isIP(address) === 6 ? ['-inet6'] : []
+  try {
+    const out = await run('/sbin/route', ['-n', 'get', ...family, address])
+    const name = field(out, 'interface')
+    if (!name) return { address, error: 'no route' }
+    const destination = field(out, 'destination')
+    const mask = field(out, 'mask')
+    const gateway = field(out, 'gateway')
+    return {
+      address,
+      iface: { name, description: '', tunnel: isMacTunnel(name) },
+      nextHop: gateway && isIP(gateway) ? gateway : undefined,
+      prefix:
+        destination === 'default'
+          ? 'default'
+          : destination && mask
+            ? `${destination} mask ${mask}`
+            : destination
+    }
+  } catch (err) {
+    // `route` exits non-zero with "not in table" when nothing matches.
+    const text = String((err as { stderr?: string }).stderr ?? err)
+    return { address, error: /not in table/.test(text) ? 'no route' : text.trim() }
+  }
+}
+
+export function createMacProbe(): NetworkProbe {
+  return {
+    routes(addresses) {
+      return Promise.all(addresses.map(macRoute))
+    },
+
+    async vpnUp() {
+      // macOS keeps a few system utun interfaces up at all times (iCloud,
+      // Continuity) with only link-local IPv6; a VPN's tunnel carries an
+      // IPv4 address or a routable IPv6 one.
+      const out = await run('/sbin/ifconfig', [])
+      const names: string[] = []
+      for (const block of out.split(/\n(?=\S)/)) {
+        const name = block.match(/^(\S+?):/)?.[1]
+        if (!name || !isMacTunnel(name) || !/flags=\S*<[^>]*\bUP\b/.test(block)) continue
+        const hasAddress =
+          /^\s+inet\s/m.test(block) || /^\s+inet6\s+(?!fe80:)/im.test(block)
+        if (hasAddress) names.push(name)
+      }
+      return names
+    },
+
+    async dns() {
+      // The first block of `scutil --dns` holds the resolvers in use; the
+      // ones without a `domain` line answer everything else.
+      const out = await run('/usr/sbin/scutil', ['--dns'])
+      const firstBlock = out.split(/\nDNS configuration \(/)[0]
+      const entries: DnsEntry[] = []
+      for (const block of firstBlock.split(/\nresolver #\d+/).slice(1)) {
+        if (/^\s*domain\s*:/m.test(block)) continue
+        const servers = [...block.matchAll(/nameserver\[\d+\]\s*:\s*(\S+)/g)].map((m) => m[1])
+        if (servers.length === 0) continue
+        const ifName = block.match(/if_index\s*:\s*\d+\s*\((\S+)\)/)?.[1] ?? null
+        entries.push({ configuredOn: ifName, servers: await Promise.all(servers.map(macRoute)) })
+      }
+      return entries
+    }
+  }
+}
+
+/** The probe for this OS, or null where Route Check has none. */
+export function createProbe(): NetworkProbe | null {
+  if (process.platform === 'win32') return createWindowsProbe()
+  if (process.platform === 'darwin') return createMacProbe()
+  return null
+}

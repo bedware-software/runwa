@@ -34,6 +34,7 @@ import { keyboardRemapService } from '../keyboard-remap/service'
 import { appDisplayName, focusContext, type FocusedApp } from '../../focus-context'
 import { AUTO_DARK_MODE_ID } from '@shared/auto-dark-mode'
 import { COMMAND_PALETTE_ID, userCommandItemId } from '@shared/command-palette'
+import { ROUTE_CHECK_ID } from '@shared/route-check'
 
 /**
  * Command Palette — system and user-defined commands exposed as palette
@@ -69,6 +70,7 @@ type CommandKind =
   | { kind: 'power'; command: PowerCommand }
   | { kind: 'create-user-command' }
   | { kind: 'edit-user-commands' }
+  | { kind: 'open-module'; moduleId: ModuleId }
 
 /**
  * Identity of a module the Command Palette will surface as a deep-link
@@ -330,6 +332,20 @@ const BUILT_IN_COMMANDS: CommandDef[] = [
       'Re-read keyboard-rules.yaml and re-install the hook, the same as the Reload button in Keyboard Remap settings. A Desktop Hint confirms the reload, or reports why the file was rejected — invalid rules leave the previous working remap active.'
   },
   {
+    id: 'check-route',
+    title: 'Check site route',
+    icon: 'route',
+    subtitle: 'Does a site go through the VPN or directly?',
+    group: 'Network',
+    configKey: 'enableCheckRoute',
+    defaultEnabled: true,
+    action: { kind: 'open-module', moduleId: ROUTE_CHECK_ID },
+    requiresModuleId: ROUTE_CHECK_ID,
+    keywords: ['vpn', 'route check', 'dns'],
+    configDescription:
+      'Open Route Check in the palette: type a site or an IP address to see whether its traffic goes through the VPN or directly, and which DNS servers are set.'
+  },
+  {
     id: 'shutdown',
     title: 'Shut down',
     icon: 'power',
@@ -436,6 +452,11 @@ interface EditUserCommandsAction {
   kind: 'edit-user-commands'
 }
 
+interface OpenModuleAction {
+  kind: 'open-module'
+  moduleId: ModuleId
+}
+
 type ActionPayload =
   | WindowCommandAction
   | OpenSettingsAction
@@ -445,6 +466,7 @@ type ActionPayload =
   | PowerAction
   | CreateUserCommandAction
   | EditUserCommandsAction
+  | OpenModuleAction
 
 function isActionPayload(a: unknown): a is ActionPayload {
   if (typeof a !== 'object' || a === null) return false
@@ -478,6 +500,9 @@ function isActionPayload(a: unknown): a is ActionPayload {
   }
   if (k === 'create-user-command') return true
   if (k === 'edit-user-commands') return true
+  if (k === 'open-module') {
+    return typeof (a as { moduleId?: unknown }).moduleId === 'string'
+  }
   return false
 }
 
@@ -504,6 +529,7 @@ function actionKindFor(action: CommandKind): string {
   if (action.kind === 'power') return 'power'
   if (action.kind === 'create-user-command') return 'create-user-command'
   if (action.kind === 'edit-user-commands') return 'edit-user-commands'
+  if (action.kind === 'open-module') return 'open-module'
   return 'window-command'
 }
 
@@ -513,6 +539,12 @@ function actionPayloadFor(action: CommandKind): ActionPayload {
   }
   if (action.kind === 'edit-user-commands') {
     return { kind: 'edit-user-commands' } satisfies EditUserCommandsAction
+  }
+  if (action.kind === 'open-module') {
+    return {
+      kind: 'open-module',
+      moduleId: action.moduleId
+    } satisfies OpenModuleAction
   }
   if (action.kind === 'open-settings') {
     return {
@@ -918,6 +950,29 @@ export function createCommandPaletteModule(
             error
           )
         }
+        return { dismissPalette: false }
+      }
+
+      if (item.action.kind === 'open-module') {
+        const command = COMMANDS.find(
+          (candidate) => `cmd:${candidate.id}` === item.id
+        )
+        if (
+          item.moduleId !== MODULE_ID ||
+          item.actionKind !== 'open-module' ||
+          !command ||
+          command.action.kind !== 'open-module' ||
+          command.action.moduleId !== item.action.moduleId ||
+          !commandIsEnabledNow(command)
+        ) {
+          return { dismissPalette: false }
+        }
+        // Reopen the palette on the other module. Hand focus back first and
+        // let it settle, so the reopened palette remembers the user's window
+        // (not itself) as the one to return to on Esc.
+        const target = command.action.moduleId
+        paletteWindow.hide(true)
+        setTimeout(() => paletteWindow.show(target), FOCUS_HANDOFF_DELAY_MS)
         return { dismissPalette: false }
       }
 

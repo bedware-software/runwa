@@ -24,10 +24,11 @@ const KEYBOARD_MODULE_IDS = new Set(['keyboard-remap', 'hotstrings'])
  * sidebar. Flashcards is a `kind: 'search'` module (it does open the
  * palette like a search), but conceptually it's an in-app tool rather
  * than a system launcher, so it groups better with non-launcher
- * modules. The runtime kind is unchanged — only the sidebar bucket
+ * modules. Route Check, a lookup tool, goes there for the same reason.
+ * The runtime kind is unchanged — only the sidebar bucket
  * shifts.
  */
-const OTHER_OVERRIDE_IDS = new Set(['flashcards'])
+const OTHER_OVERRIDE_IDS = new Set(['flashcards', 'route-check'])
 
 const isSearchGroup = (m: ModuleMeta): boolean =>
   m.kind === 'search' && !OTHER_OVERRIDE_IDS.has(m.id)
