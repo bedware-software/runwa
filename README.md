@@ -151,10 +151,12 @@ Multiple-choice quizzes over Markdown decks, with spaced repetition. Selecting a
 Shows whether traffic to a site goes through the VPN or directly. Made for split tunnelling by site list (AmneziaVPN and similar), where a site that loads strangely often has only some of its addresses in the list.
 
 - Type a domain, a URL or an IP address. The check runs once typing pauses.
-- The name is resolved by the system resolver. Every IPv4 and IPv6 address it returns is looked up in the system routing table: *Through VPN* or *Direct*, with the interface and the matched route.
-- The first row is the verdict for the site: *through VPN*, *direct*, or *mixed* when only some addresses go through the VPN. The result says when no VPN is connected. Addresses with no route (IPv6 on a computer without IPv6) are listed but not counted.
-- DNS rows show the servers set on each connected interface and whether their queries go through the VPN. Which server answered a given lookup is not shown.
-- A VPN interface is recognised by its type and names, not by one fixed name: Wintun / WireGuard / AmneziaWG, TAP, PPP and the adapters of common VPN clients on Windows; `utun`, `ipsec`, `ppp`, `tun` interfaces on macOS.
+- Rows follow the request's path. DNS and address rows carry a *VPN* or *Direct* mark:
+  - **Result.** *through VPN*, *direct*, or *mixed* when only some addresses go through the VPN. It names the VPNs that are connected but not used, or says that none is connected.
+  - **Step 1 · DNS.** The name and the addresses the system resolver returned, then the DNS servers set on each connected interface in the order the system asks them: the first set is asked first, the next only if it doesn't answer. Each set shows whether its queries go through a VPN. Which server answered a given lookup is not shown.
+  - **Step 2 · Route.** Every IPv4 and IPv6 address with the interface it leaves through and why: *In AmneziaVPN's route list: 142.250.0.0/15*, or *Not in any VPN list → default route → router 10.50.50.1*. Addresses with no route (IPv6 on a computer without IPv6) are listed but not counted.
+- For an IP address there is no lookup: its route comes first and the DNS servers follow for reference.
+- A VPN interface is recognised by its type and names, not by one fixed name: Wintun / WireGuard / AmneziaWG, TAP, PPP and the adapters of common VPN clients on Windows; `utun`, `ipsec`, `ppp`, `tun` interfaces on macOS. Adapters Windows calls `Ethernet 3` and the like get their client's name, such as *Check Point VPN*.
 - `Enter` copies the highlighted row: the address, the DNS servers, or the whole report from the verdict row.
 - It shows the system's path. Split tunnelling by application, and a browser's own Secure DNS, are not visible to it.
 - Read-only: it changes no routes, adapters or VPN settings. Windows reads the routing table through the native addon; macOS uses `route -n get`, `ifconfig` and `scutil --dns`.

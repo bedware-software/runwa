@@ -80,14 +80,29 @@ function isLive(i: NativeNetInterface): boolean {
   return i.up && i.addresses.some((a) => !isLinkLocal(a))
 }
 
+/** Short names for the adapters of common VPN clients, matched on the driver description. */
+const KNOWN_VPN_ADAPTERS: ReadonlyArray<[RegExp, string]> = [
+  [/check ?point/i, 'Check Point VPN'],
+  [/anyconnect|cisco/i, 'Cisco AnyConnect'],
+  [/forti/i, 'FortiClient VPN'],
+  [/globalprotect|pangp/i, 'GlobalProtect'],
+  [/tap-windows|openvpn/i, 'OpenVPN'],
+  [/wireguard|wintun/i, 'WireGuard'],
+  [/tailscale/i, 'Tailscale'],
+  [/zerotier/i, 'ZeroTier']
+]
+
 /**
  * Windows names adapters `Ethernet 3`, `Local Area Connection* 2` unless the
- * driver or the user picks a name; for those the driver description (`Check
- * Point Virtual Network Adapter For Endpoint VPN Client`) says more.
+ * driver or the user picks a name. For those, a short client name (`Check
+ * Point VPN`) or else the driver description says more. Names someone chose
+ * (`AmneziaVPN`, `Wi-Fi`) stay as they are.
  */
 function displayName(i: NativeNetInterface): string {
   const generic = /^(ethernet|local area connection\*?)( \d+)?$/i.test(i.name)
-  return generic && i.description ? i.description : i.name
+  if (!generic || !i.description) return i.name
+  const known = KNOWN_VPN_ADAPTERS.find(([pattern]) => pattern.test(i.description))
+  return known ? known[1] : i.description
 }
 
 function toIface(i: NativeNetInterface): Iface {
@@ -143,7 +158,9 @@ export function createWindowsProbe(): NetworkProbe {
       const mod = addon()
       const interfaces = liveInterfaces(mod)
       // Windows asks the servers of the interface with the lowest metric
-      // first and falls back to the others, so list them in that order.
+      // first and turns to the others when they don't answer, so list them
+      // in that order. VPN clients often pin their adapter's metric low
+      // (Check Point sets 0) to have their DNS asked first.
       const withDns = interfaces
         .filter((i) => isLive(i) && !/loopback/i.test(i.description))
         .map((i) => ({ i, servers: i.dnsServers.filter((s) => !isPlaceholderDns(s)) }))

@@ -145,23 +145,37 @@ export function interfaceNames(
   return names
 }
 
-/** "Through VPN · AmneziaVPN · route 8.8.8.0/24" and the like. */
-export function describeRoute(r: AddressRoute): string {
+function isDefaultRoute(r: AddressRoute): boolean {
+  return r.prefix === '0.0.0.0/0' || r.prefix === '::/0' || r.prefix === 'default'
+}
+
+/**
+ * Why the address goes where it goes, in the words of a split-tunnel user:
+ * "In AmneziaVPN's route list: 142.250.0.0/15", "Not in any VPN list →
+ * default route → router 10.50.50.1".
+ */
+export function routeReason(r: AddressRoute): string {
   if (!r.iface) {
     return isIP(r.address) === 6
       ? 'No route: this computer has no IPv6 way out, so the address is not used'
       : `No route${r.error ? ` (${r.error})` : ''}`
   }
-  const way = r.iface.tunnel ? 'Through VPN' : 'Direct'
-  const parts = [way, r.iface.name]
-  const isDefault =
-    r.prefix === '0.0.0.0/0' || r.prefix === '::/0' || r.prefix === 'default'
-  if (isDefault) {
-    parts.push(r.nextHop ? `default route via ${r.nextHop}` : 'default route')
-  } else if (r.prefix) {
-    parts.push(`route ${r.prefix}`)
+  const { name, tunnel } = r.iface
+  if (isDefaultRoute(r)) {
+    if (tunnel) return `Default route: everything not routed elsewhere goes into ${name}`
+    return r.nextHop
+      ? `Not in any VPN list → default route → router ${r.nextHop}`
+      : `Not in any VPN list → default route`
   }
-  return parts.join(' · ')
+  if (tunnel) return `In ${name}'s route list: ${r.prefix ?? 'a host route'}`
+  if (r.nextHop) return `Route ${r.prefix} → router ${r.nextHop}`
+  return r.prefix ? `Local network ${r.prefix}` : 'Local route'
+}
+
+/** Row mark: VPN, Direct, No route. */
+export function routeMark(r: AddressRoute): string {
+  if (!r.iface) return 'No route'
+  return r.iface.tunnel ? 'VPN' : 'Direct'
 }
 
 export interface Report {
@@ -176,56 +190,94 @@ export interface Report {
 /** Summary row: title and subtitle. */
 export function summarize(report: Report): { title: string; subtitle: string } {
   const { target, routes, verdict, vpnUp } = report
-  const vpnNames = interfaceNames(routes, true)
-  const directNames = interfaceNames(routes, false)
-  const routed = routes.filter((r) => r.iface).length
+  const routedList = routes.filter((r) => r.iface)
+  const routed = routedList.length
+  const vpnNames = interfaceNames(routes, true).join(', ')
+  const directNames = interfaceNames(routes, false).join(', ')
   const unrouted = routes.filter((r) => !r.iface)
-  const noVpn = vpnUp.length === 0 ? 'No VPN is connected. ' : ''
   // Usually the IPv6 addresses of a machine with no IPv6 uplink.
   const unroutedKind = unrouted.every((r) => isIP(r.address) === 6) ? 'IPv6 ' : ''
   const unroutedNote =
     unrouted.length > 0 && routed > 0
       ? ` ${unrouted.length} ${unroutedKind}${unrouted.length === 1 ? 'address has' : 'addresses have'} no route and ${unrouted.length === 1 ? 'is' : 'are'} not used.`
       : ''
-  const many = (n: number) => (n === 1 ? 'The address goes' : `All ${n} addresses go`)
+  const subject = routed === 1 ? 'The address' : `All ${routed} addresses`
+  const isAre = routed === 1 ? 'is' : 'are'
 
   switch (verdict) {
-    case 'vpn':
+    case 'vpn': {
+      const listed = routedList.every((r) => !isDefaultRoute(r))
       return {
-        title: `${target.host}: through VPN`,
-        subtitle: `${many(routed)} through ${vpnNames.join(', ')}.${unroutedNote}`
+        title: `${target.host} → through VPN (${vpnNames})`,
+        subtitle: listed
+          ? `${subject} ${isAre} in the route list of ${vpnNames}, so traffic goes into the tunnel.${unroutedNote}`
+          : `${subject} go${routed === 1 ? 'es' : ''} into ${vpnNames}.${unroutedNote}`
       }
-    case 'direct':
+    }
+    case 'direct': {
+      const hops = [...new Set(routedList.map((r) => r.nextHop))]
+      const allDefault = routedList.every(isDefaultRoute)
+      const path = `${directNames}${allDefault && hops.length === 1 && hops[0] ? ` → router ${hops[0]}` : ''}`
+      if (vpnUp.length === 0) {
+        return {
+          title: `${target.host} → direct (${directNames})`,
+          subtitle: `No VPN is connected, so traffic goes through ${path}.${unroutedNote}`
+        }
+      }
+      const why =
+        allDefault && hops.length === 1
+          ? `${subject} ${isAre} in no VPN list, so the default route takes ${routed === 1 ? 'it' : 'them'}: ${path}.`
+          : `${subject} go${routed === 1 ? 'es' : ''} through ${directNames}.`
       return {
-        title: `${target.host}: direct`,
-        subtitle: `${noVpn}${many(routed)} through ${directNames.join(', ')}${vpnUp.length > 0 ? `, past ${vpnUp.join(', ')}` : ''}.${unroutedNote}`
+        title: `${target.host} → direct (${directNames})`,
+        subtitle: `${why} Connected VPNs, not used here: ${vpnUp.join(', ')}.${unroutedNote}`
       }
+    }
     case 'mixed': {
       const viaVpn = routes.filter((r) => r.iface?.tunnel).length
       return {
-        title: `${target.host}: mixed, ${viaVpn} of ${routed} addresses through VPN`,
-        subtitle: `The rest go direct through ${directNames.join(', ')}. The browser may pick either, so the site can load partly past the VPN.${unroutedNote}`
+        title: `${target.host} → mixed: ${viaVpn} of ${routed} addresses through VPN`,
+        subtitle: `${viaVpn} into ${vpnNames}, ${routed - viaVpn} direct through ${directNames}. The browser may pick either, so the site can load partly past the VPN.${unroutedNote}`
       }
     }
     case 'no-route':
       return {
-        title: `${target.host}: no route`,
-        subtitle: `${noVpn}The system has no route to ${routes.length === 1 ? 'this address' : 'any of its addresses'}.`
+        title: `${target.host} → no route`,
+        subtitle: `${vpnUp.length === 0 ? 'No VPN is connected. ' : ''}The system has no route to ${routes.length === 1 ? 'this address' : 'any of its addresses'}.`
       }
   }
+}
+
+/** How the queries to one interface's DNS servers travel: "through VPN", "direct", mixed. */
+export function dnsWay(d: DnsEntry): { text: string; mark: string } {
+  const ways = d.servers.map((s) => {
+    if (!s.iface) return 'no route'
+    // Name the interface only where it isn't the one the servers are set on.
+    const via = s.iface.name === d.configuredOn ? '' : ` (${s.iface.name})`
+    return s.iface.tunnel ? `through VPN${via}` : `direct${via}`
+  })
+  const marks = [...new Set(d.servers.map(routeMark))]
+  const mark = marks.length === 1 ? marks[0] : 'Mixed'
+  if (ways.every((w) => w === ways[0])) {
+    return { text: ways[0] === 'no route' ? 'no route to these servers' : `queries go ${ways[0]}`, mark }
+  }
+  return { text: d.servers.map((s, k) => `${s.address} ${ways[k]}`).join(', '), mark }
 }
 
 /** Plain-text copy of the whole report, for pasting elsewhere. */
 export function reportText(report: Report): string {
   const { title, subtitle } = summarize(report)
-  const lines = [title, subtitle, '']
-  for (const r of report.routes) lines.push(`${r.address}  ${describeRoute(r)}`)
+  const lines = [title, subtitle]
   if (report.dns.length > 0) {
-    lines.push('', 'DNS servers:')
-    for (const d of report.dns) {
-      const servers = d.servers.map((s) => `${s.address} (${describeRoute(s)})`)
-      lines.push(`${d.configuredOn ?? 'System'}: ${servers.join(', ')}`)
-    }
+    lines.push('', report.target.isAddress ? 'DNS servers (not used for an IP):' : 'Step 1 · DNS servers, in the order the system asks them:')
+    report.dns.forEach((d, k) => {
+      const servers = d.servers.map((s) => s.address).join(', ')
+      lines.push(`${k + 1}. ${d.configuredOn ? `${d.configuredOn}: ` : ''}${servers} [${dnsWay(d).mark}] ${dnsWay(d).text}`)
+    })
+  }
+  lines.push('', report.target.isAddress ? 'Route:' : 'Step 2 · Route to each address:')
+  for (const r of report.routes) {
+    lines.push(`${r.address}${r.iface ? ` → ${r.iface.name}` : ''} [${routeMark(r)}] ${routeReason(r)}`)
   }
   return lines.join('\n')
 }

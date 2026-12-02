@@ -2,8 +2,10 @@ import { promises as dns } from 'dns'
 import type { PaletteItem } from '@shared/types'
 import type { NetworkProbe } from './probe'
 import {
-  describeRoute,
+  dnsWay,
   reportText,
+  routeMark,
+  routeReason,
   summarize,
   verdictOf,
   type AddressRoute,
@@ -73,8 +75,18 @@ function routeIcon(r: AddressRoute): string {
   return r.iface.tunnel ? 'shield' : 'globe'
 }
 
+const MAX_ADDRESSES_IN_TITLE = 3
+
+/**
+ * The rows, in the order a request travels: the verdict, then step 1 (the
+ * name is looked up through the DNS servers, in the order the system asks
+ * them), then step 2 (packets to each address take a route). Every row
+ * carries a VPN / Direct mark so the two lists read against each other.
+ * For an IP there is no lookup: its route comes first and the DNS servers
+ * follow as reference.
+ */
 export function rowsFor(report: Report): Row[] {
-  const rows: Row[] = []
+  const { target } = report
   const { title, subtitle } = summarize(report)
   const summaryIcon = {
     vpn: 'shield-check',
@@ -82,57 +94,66 @@ export function rowsFor(report: Report): Row[] {
     mixed: 'triangle-alert',
     'no-route': 'circle-x'
   }[report.verdict]
-  rows.push(
-    copyRow(
-      { id: 'summary', title, subtitle, iconHint: summaryIcon, group: 'Result' },
-      reportText(report)
-    )
+  const summaryRow = copyRow(
+    { id: 'summary', title, subtitle, iconHint: summaryIcon, group: 'Result' },
+    reportText(report)
   )
 
-  const addressGroup = report.target.isAddress ? 'Address' : 'Addresses from DNS'
-  report.routes.forEach((r, n) => {
-    rows.push(
+  const dnsGroup = target.isAddress ? 'DNS servers · not used for an IP' : 'Step 1 · DNS: name → addresses'
+  const dnsRows: Row[] = []
+  if (!target.isAddress) {
+    const shown = report.routes.slice(0, MAX_ADDRESSES_IN_TITLE).map((r) => r.address)
+    const more = report.routes.length - shown.length
+    dnsRows.push(
       copyRow(
         {
-          id: `address:${n}`,
-          title: r.address,
-          subtitle: describeRoute(r),
-          iconHint: routeIcon(r),
-          badge: !r.iface ? 'No route' : r.iface.tunnel ? 'VPN' : 'Direct',
-          group: addressGroup
+          id: 'lookup',
+          title: `${target.host} → ${shown.join(', ')}${more > 0 ? ` +${more} more` : ''}`,
+          subtitle: "The system resolver's answer. It asks the servers below in this order and takes the first reply.",
+          iconHint: 'info',
+          group: dnsGroup
         },
-        r.address
+        report.routes.map((r) => r.address).join('\n')
       )
     )
-  })
-
+  }
   report.dns.forEach((d, n) => {
-    // Name the interface only where it isn't the one the servers are set on.
-    const ways = d.servers.map((s) => {
-      if (!s.iface) return 'no route'
-      const via = s.iface.name === d.configuredOn ? '' : ` (${s.iface.name})`
-      return s.iface.tunnel ? `through VPN${via}` : `direct${via}`
-    })
-    const allSame = ways.every((w) => w === ways[0])
-    const queries = allSame
-      ? ways[0] === 'no route'
-        ? 'no route to these servers'
-        : `queries go ${ways[0]}`
-      : d.servers.map((s, k) => `${s.address} ${ways[k]}`).join(', ')
-    rows.push(
+    const way = dnsWay(d)
+    const servers = d.servers.map((s) => s.address).join(', ')
+    const order = n === 0 ? 'Asked first' : "Asked only if the ones above don't answer"
+    dnsRows.push(
       copyRow(
         {
           id: `dns:${n}`,
-          title: `DNS ${d.servers.map((s) => s.address).join(', ')}`,
-          subtitle: d.configuredOn ? `Set on ${d.configuredOn} · ${queries}` : queries,
+          title: `${n + 1} · ${d.configuredOn ? `${d.configuredOn}: ` : ''}${servers}`,
+          subtitle: `${order} · ${way.text}`,
           iconHint: 'server',
-          group: 'DNS servers'
+          badge: way.mark,
+          group: dnsGroup
         },
         d.servers.map((s) => s.address).join('\n')
       )
     )
   })
-  return rows
+
+  const routeGroup = target.isAddress ? 'Route' : 'Step 2 · Route to each address'
+  const routeRows = report.routes.map((r, n) =>
+    copyRow(
+      {
+        id: `address:${n}`,
+        title: r.iface ? `${r.address} → ${r.iface.name}` : r.address,
+        subtitle: routeReason(r),
+        iconHint: routeIcon(r),
+        badge: routeMark(r),
+        group: routeGroup
+      },
+      r.address
+    )
+  )
+
+  return target.isAddress
+    ? [summaryRow, ...routeRows, ...dnsRows]
+    : [summaryRow, ...dnsRows, ...routeRows]
 }
 
 export async function check(target: Target, probe: NetworkProbe): Promise<Report> {
