@@ -45,7 +45,10 @@ export function parseTarget(input: string): Target | null {
 export interface Iface {
   /** Short name the user knows it by: `AmneziaVPN`, `Wi-Fi`, `utun4`. */
   name: string
-  /** Driver description on Windows (`WireGuard Tunnel`); empty on macOS. */
+  /**
+   * Driver description on Windows (`WireGuard Tunnel`). On macOS the BSD
+   * interface (`utun4`) when `name` is the VPN's, else empty.
+   */
   description: string
   tunnel: boolean
 }

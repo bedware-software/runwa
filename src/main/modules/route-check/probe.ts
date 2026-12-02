@@ -1,5 +1,6 @@
 import { app } from 'electron'
 import { execFile } from 'child_process'
+import { promises as fs } from 'fs'
 import { isIP } from 'net'
 import path from 'path'
 import { promisify } from 'util'
@@ -229,7 +230,89 @@ function macPrefix(
   return `${base}/${bits}`
 }
 
-async function macRoute(address: string): Promise<AddressRoute> {
+/** `scutil` reads its commands from stdin. */
+async function scutil(commands: string): Promise<string> {
+  const pending = execFileAsync('/usr/sbin/scutil', [], { timeout: 5000 })
+  pending.child.stdin?.end(commands)
+  return (await pending).stdout
+}
+
+/** Tunnel interface → the VPN that owns it: `utun4` → `AmneziaVPN`. */
+type TunnelNames = ReadonlyMap<string, string>
+
+/**
+ * Userspace WireGuard (wireguard-go and Amnezia's amneziawg-go) keeps a
+ * control socket per tunnel, `<dir>/utun4.sock`, for as long as the tunnel
+ * lives. The directory is world-readable; the socket itself is root's, and
+ * only its name is read.
+ */
+const TUNNEL_SOCKET_DIRS: ReadonlyArray<[string, string]> = [
+  ['/var/run/amneziawg', 'AmneziaVPN'],
+  ['/var/run/wireguard', 'WireGuard']
+]
+
+async function socketTunnelNames(): Promise<Map<string, string>> {
+  const names = new Map<string, string>()
+  for (const [dir, owner] of TUNNEL_SOCKET_DIRS) {
+    const files = await fs.readdir(dir).catch(() => [] as string[])
+    for (const file of files) {
+      const ifName = file.match(/^(.+)\.sock$/)?.[1]
+      if (ifName && isMacTunnel(ifName) && !names.has(ifName)) names.set(ifName, owner)
+    }
+  }
+  return names
+}
+
+const SERVICE_ID = /^[0-9A-Za-z-]+$/
+
+/**
+ * VPNs the system knows (Network Extension clients, IKEv2, L2TP) publish a
+ * network service whose state names its interface. The name is the one in
+ * System Settings: `scutil --nc list` for a Network Extension, else the
+ * service's UserDefinedName.
+ */
+async function serviceTunnelNames(): Promise<Map<string, string>> {
+  const names = new Map<string, string>()
+  const list = await scutil('list State:/Network/Service/[^/]+/IPv4\n')
+  const ids = [...list.matchAll(/State:\/Network\/Service\/([^/\s]+)\/IPv4/g)]
+    .map((m) => m[1])
+    .filter((id) => SERVICE_ID.test(id))
+  if (ids.length === 0) return names
+  const ncNames = new Map<string, string>()
+  const nc = await run('/usr/sbin/scutil', ['--nc', 'list']).catch(() => '')
+  for (const m of nc.matchAll(/\s([0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12})\s.*?"([^"]+)"/g)) {
+    ncNames.set(m[1].toUpperCase(), m[2])
+  }
+  await Promise.all(
+    ids.map(async (id) => {
+      const out = await scutil(
+        `show State:/Network/Service/${id}/IPv4\nshow Setup:/Network/Service/${id}\n`
+      )
+      const ifName = out.match(/^\s*InterfaceName\s*:\s*(\S+)/m)?.[1]
+      if (!ifName || !isMacTunnel(ifName)) return
+      const name =
+        ncNames.get(id.toUpperCase()) ?? out.match(/^\s*UserDefinedName\s*:\s*(.+)$/m)?.[1]?.trim()
+      if (name) names.set(ifName, name)
+    })
+  )
+  return names
+}
+
+/** Both sources; a name from the system's settings wins over a socket's. */
+async function readTunnelNames(): Promise<TunnelNames> {
+  const [sockets, services] = await Promise.all([
+    socketTunnelNames(),
+    serviceTunnelNames().catch(() => new Map<string, string>())
+  ])
+  return new Map([...sockets, ...services])
+}
+
+function macIface(ifName: string, names: TunnelNames): Iface {
+  const owner = names.get(ifName)
+  return { name: owner ?? ifName, description: owner ? ifName : '', tunnel: isMacTunnel(ifName) }
+}
+
+async function macRoute(address: string, names: TunnelNames): Promise<AddressRoute> {
   const v6 = isIP(address) === 6
   const family = v6 ? ['-inet6'] : []
   try {
@@ -241,7 +324,7 @@ async function macRoute(address: string): Promise<AddressRoute> {
     const gateway = field(out, 'gateway')
     return {
       address,
-      iface: { name, description: '', tunnel: isMacTunnel(name) },
+      iface: macIface(name, names),
       nextHop: gateway && isIP(gateway) ? gateway : undefined,
       prefix: macPrefix(destination, mask, v6)
     }
@@ -252,24 +335,43 @@ async function macRoute(address: string): Promise<AddressRoute> {
   }
 }
 
+/** A check asks routes, vpnUp and dns at once; they share one read of the names. */
+const TUNNEL_NAMES_REUSE_MS = 2000
+
 export function createMacProbe(): NetworkProbe {
+  let cached: { at: number; names: Promise<TunnelNames> } | undefined
+  const tunnelNames = (): Promise<TunnelNames> => {
+    const now = Date.now()
+    if (!cached || now - cached.at > TUNNEL_NAMES_REUSE_MS) {
+      cached = {
+        at: now,
+        names: readTunnelNames().catch((err) => {
+          console.warn('[route-check] naming the VPN tunnels failed:', err)
+          return new Map()
+        })
+      }
+    }
+    return cached.names
+  }
+
   return {
-    routes(addresses) {
-      return Promise.all(addresses.map(macRoute))
+    async routes(addresses) {
+      const names = await tunnelNames()
+      return Promise.all(addresses.map((a) => macRoute(a, names)))
     },
 
     async vpnUp() {
       // macOS keeps a few system utun interfaces up at all times (iCloud,
       // Continuity) with only link-local IPv6; a VPN's tunnel carries an
       // IPv4 address or a routable IPv6 one.
-      const out = await run('/sbin/ifconfig', [])
+      const [out, owners] = await Promise.all([run('/sbin/ifconfig', []), tunnelNames()])
       const names: string[] = []
       for (const block of out.split(/\n(?=\S)/)) {
         const name = block.match(/^(\S+?):/)?.[1]
         if (!name || !isMacTunnel(name) || !/flags=\S*<[^>]*\bUP\b/.test(block)) continue
         const hasAddress =
           /^\s+inet\s/m.test(block) || /^\s+inet6\s+(?!fe80:)/im.test(block)
-        if (hasAddress) names.push(name)
+        if (hasAddress) names.push(owners.get(name) ?? name)
       }
       return names
     },
@@ -277,15 +379,18 @@ export function createMacProbe(): NetworkProbe {
     async dns() {
       // The first block of `scutil --dns` holds the resolvers in use; the
       // ones without a `domain` line answer everything else.
-      const out = await run('/usr/sbin/scutil', ['--dns'])
+      const [out, names] = await Promise.all([run('/usr/sbin/scutil', ['--dns']), tunnelNames()])
       const firstBlock = out.split(/\nDNS configuration \(/)[0]
       const entries: DnsEntry[] = []
       for (const block of firstBlock.split(/\nresolver #\d+/).slice(1)) {
         if (/^\s*domain\s*:/m.test(block)) continue
         const servers = [...block.matchAll(/nameserver\[\d+\]\s*:\s*(\S+)/g)].map((m) => m[1])
         if (servers.length === 0) continue
-        const ifName = block.match(/if_index\s*:\s*\d+\s*\((\S+)\)/)?.[1] ?? null
-        entries.push({ configuredOn: ifName, servers: await Promise.all(servers.map(macRoute)) })
+        const ifName = block.match(/if_index\s*:\s*\d+\s*\((\S+)\)/)?.[1]
+        entries.push({
+          configuredOn: ifName ? (names.get(ifName) ?? ifName) : null,
+          servers: await Promise.all(servers.map((s) => macRoute(s, names)))
+        })
       }
       return entries
     }
