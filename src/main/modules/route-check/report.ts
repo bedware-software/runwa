@@ -145,8 +145,23 @@ export function interfaceNames(
   return names
 }
 
+/**
+ * The default route, or one of the two halves a full-tunnel VPN (WireGuard,
+ * AmneziaWG, OpenVPN's def1) lays over it: `0.0.0.0/1` + `128.0.0.0/1`,
+ * `::/1` + `8000::/1`. Together they catch everything the default route would.
+ */
+const DEFAULT_PREFIXES = new Set([
+  'default',
+  '0.0.0.0/0',
+  '::/0',
+  '0.0.0.0/1',
+  '128.0.0.0/1',
+  '::/1',
+  '8000::/1'
+])
+
 function isDefaultRoute(r: AddressRoute): boolean {
-  return r.prefix === '0.0.0.0/0' || r.prefix === '::/0' || r.prefix === 'default'
+  return r.prefix !== undefined && DEFAULT_PREFIXES.has(r.prefix)
 }
 
 /**

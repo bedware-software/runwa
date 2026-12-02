@@ -189,8 +189,49 @@ function field(text: string, name: string): string | undefined {
   return m?.[1]
 }
 
+/** Set bits of a netmask: `255.255.255.0` → 24, `8000::` → 1; undefined if unreadable. */
+function maskBits(mask: string, v6: boolean): number | undefined {
+  let words: number[]
+  if (v6) {
+    const [head, tail] = mask.split('::')
+    const hex = (s: string | undefined): string[] => (s ? s.split(':') : [])
+    const h = hex(head)
+    const t = hex(tail)
+    const groups = tail === undefined ? h : [...h, ...Array(8 - h.length - t.length).fill('0'), ...t]
+    if (groups.length !== 8) return undefined
+    words = groups.map((g) => parseInt(g, 16))
+  } else {
+    // `route` may drop trailing zero bytes (`255.255`).
+    const bytes = mask.split('.')
+    if (bytes.length > 4) return undefined
+    words = [...bytes, '0', '0', '0', '0'].slice(0, 4).map(Number)
+  }
+  if (words.some((w) => !Number.isInteger(w) || w < 0)) return undefined
+  return words.reduce((n, w) => n + w.toString(2).replace(/0/g, '').length, 0)
+}
+
+/**
+ * `route -n get` names the match by destination and mask: `128.0.0.0` +
+ * `128.0.0.0`, `::` + `8000::`, and `default` + `128.0.0.0` for 0.0.0.0/1.
+ * Written as CIDR, the way the Windows probe gives it.
+ */
+function macPrefix(
+  destination: string | undefined,
+  mask: string | undefined,
+  v6: boolean
+): string | undefined {
+  if (!destination) return undefined
+  if (mask === 'default' || (destination === 'default' && !mask)) return 'default'
+  if (!mask) return destination // a host route
+  const bits = maskBits(mask, v6)
+  if (bits === undefined) return `${destination} mask ${mask}`
+  const base = destination === 'default' ? (v6 ? '::' : '0.0.0.0') : destination
+  return `${base}/${bits}`
+}
+
 async function macRoute(address: string): Promise<AddressRoute> {
-  const family = isIP(address) === 6 ? ['-inet6'] : []
+  const v6 = isIP(address) === 6
+  const family = v6 ? ['-inet6'] : []
   try {
     const out = await run('/sbin/route', ['-n', 'get', ...family, address])
     const name = field(out, 'interface')
@@ -202,12 +243,7 @@ async function macRoute(address: string): Promise<AddressRoute> {
       address,
       iface: { name, description: '', tunnel: isMacTunnel(name) },
       nextHop: gateway && isIP(gateway) ? gateway : undefined,
-      prefix:
-        destination === 'default'
-          ? 'default'
-          : destination && mask
-            ? `${destination} mask ${mask}`
-            : destination
+      prefix: macPrefix(destination, mask, v6)
     }
   } catch (err) {
     // `route` exits non-zero with "not in table" when nothing matches.

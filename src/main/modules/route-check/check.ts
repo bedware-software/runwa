@@ -51,8 +51,10 @@ export async function resolve(host: string): Promise<string[]> {
     const failed = families.find((f) => f.status === 'rejected')
     throw failed?.status === 'rejected' ? failed.reason : new Error('no addresses')
   }
-  // IPv4 first; the resolver's order within a family.
-  return [...new Set(found.map((a) => a.address))]
+  // IPv4 first; the resolver's order within a family. macOS answers the IPv6
+  // query for a name with no AAAA record with its IPv4 addresses mapped into
+  // IPv6 (`::ffff:140.82.121.3`): the same hosts, so they fold into the IPv4 ones.
+  return [...new Set(found.map((a) => a.address.replace(/^::ffff:(?=\d+\.\d+\.\d+\.\d+$)/i, '')))]
 }
 
 export function hintRow(id: string, title: string, subtitle: string, icon = 'info'): Row {
