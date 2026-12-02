@@ -1,7 +1,6 @@
 import { app, Menu, MenuItemConstructorOptions, nativeImage, Tray } from 'electron'
 import path from 'path'
 import { settingsWindow } from './settings-window'
-import { resetCapsLockRemap } from './modules/keyboard-remap/hidutil'
 import { checkForUpdatesNow } from './auto-update'
 import { getCurrentDesktopNumber, onDesktopChanged } from './modules/window-switcher/native'
 import { settingsStore } from './settings-store'
@@ -86,22 +85,6 @@ class TrayManager {
     const items: MenuItemConstructorOptions[] = [
       { label: 'Settings', click: () => settingsWindow.open() }
     ]
-
-    // macOS-only recovery item: if runwa crashed with the keyboard-remap's
-    // hidutil CapsLock→F19 mapping still active, the user is stuck with a
-    // broken CapsLock key until reboot. This clears it without a terminal.
-    // Hidden on Windows/Linux where no such state exists.
-    if (process.platform === 'darwin') {
-      items.push(
-        { type: 'separator' },
-        {
-          label: 'Reset CapsLock HID remap',
-          toolTip:
-            'Clear hidutil UserKeyMapping. Use only after a runwa crash if CapsLock is stuck producing the wrong key.',
-          click: () => resetCapsLockRemap()
-        }
-      )
-    }
 
     items.push(
       { type: 'separator' },
