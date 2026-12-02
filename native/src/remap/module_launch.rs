@@ -7,12 +7,12 @@
 //! event loop and returns, so it is safe from inside the event-tap /
 //! low-level-hook callback.
 
-use napi::threadsafe_function::{ErrorStrategy, ThreadsafeFunction, ThreadsafeFunctionCallMode};
+use napi::threadsafe_function::ThreadsafeFunctionCallMode;
 use once_cell::sync::Lazy;
 use parking_lot::Mutex;
 
 /// JS subscriber signature: `(moduleId: string) => void`.
-pub type OpenModuleFn = ThreadsafeFunction<String, ErrorStrategy::Fatal>;
+pub type OpenModuleFn = super::JsCallback<String>;
 
 static CALLBACK: Lazy<Mutex<Option<OpenModuleFn>>> = Lazy::new(|| Mutex::new(None));
 

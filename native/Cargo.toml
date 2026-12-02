@@ -8,10 +8,15 @@ publish = false
 crate-type = ["cdylib"]
 
 [dependencies]
-# Pinned to avoid MSRV bumps in newer 2.x releases. These are the latest
-# versions that build with rustc 1.87. Bump when `rustup update` lands.
-napi = { version = "=2.16.17", default-features = false, features = ["napi4"] }
-napi-derive = "=2.16.13"
+# napi 3 goes with @napi-rs/cli 3: the CLI reads type definitions from the
+# folder napi-derive 3 writes (`NAPI_TYPE_DEF_TMP_FOLDER`) and forces the
+# recompile that refills it through napi-build; with napi 2 crates it
+# emits an empty index.d.ts and no index.js loader. Pinned so a release
+# that raises the MSRV (1.88 for these) arrives only on purpose.
+# `dyn-symbols` (a napi 3 default) resolves the Node-API symbols at load time,
+# so the Windows build needs no node.lib.
+napi = { version = "=3.16.3", default-features = false, features = ["napi4", "dyn-symbols"] }
+napi-derive = "=3.7.2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 serde_yml = "0.0.12"
@@ -56,7 +61,7 @@ core-graphics = "0.25"
 serde_json = "1"
 
 [build-dependencies]
-napi-build = "=2.1.6"
+napi-build = "=2.7.0"
 
 [profile.release]
 lto = true

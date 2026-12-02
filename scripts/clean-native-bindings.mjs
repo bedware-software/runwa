@@ -43,33 +43,21 @@ const GENERATED_BINARY = /^runwa-native\..+\.node$/
  * were deleted. `label` prefixes the log lines so callers can keep their own
  * output convention.
  *
- * `includeLoader` also deletes the generated `index.js` / `index.d.ts` pair.
- * It defaults to OFF, and that default is load-bearing: `napi build` only
- * emits the JS loader when it actually compiles something, so on a cargo
- * cache hit (`Finished in 0.05s`) a deleted loader is never regenerated. The
- * addon then builds "successfully" with no `index.js`, electron-builder
- * packages the `.node` without it, and the installed app dies on launch with
- * `Cannot find module .../native/index.js`. The stale-binary hazard this
- * whole script exists for is about the compiled binaries only, so the fast
- * path leaves the loader alone — it is platform-generic and probes for
- * whichever binary is present.
- *
- * Release builds pass `true`, which is only safe because they compile the
- * crate unconditionally: `prepare-native-release.mjs` runs
- * `cargo clean --package` first, so the proc-macro always re-emits the type
- * defs the loader is generated from. That used to be an assumption rather
- * than a guarantee, and a purged temp directory was enough to break it —
- * see `forceCrateRecompile` there for the full mechanism.
+ * The `index.js` / `index.d.ts` loader goes too. @napi-rs/cli 3 writes it on
+ * every build, a cargo cache hit included: it keeps the type definitions it
+ * is generated from in `native/target/napi-rs/` and recompiles the crate when
+ * they are missing. (CLI 2 wrote it only when the crate actually compiled, so
+ * the fast path had to leave the old one alone.) A loader that survives a
+ * failed build would describe exports the checkout no longer has.
  */
 export function removeGeneratedBindings(
   nativeDir = defaultNativeDir,
-  label = 'native-clean',
-  { includeLoader = false } = {}
+  label = 'native-clean'
 ) {
   const isLoader = (name) => name === 'index.js' || name === 'index.d.ts'
   const removed = []
   for (const name of readdirSync(nativeDir)) {
-    if (!GENERATED_BINARY.test(name) && !(includeLoader && isLoader(name))) {
+    if (!GENERATED_BINARY.test(name) && !isLoader(name)) {
       continue
     }
     const generatedPath = join(nativeDir, name)

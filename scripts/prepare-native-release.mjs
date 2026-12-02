@@ -27,17 +27,8 @@ import { removeGeneratedBindings } from './clean-native-bindings.mjs'
 const scriptDir = dirname(fileURLToPath(import.meta.url))
 const projectDir = join(scriptDir, '..')
 const nativeDir = join(projectDir, 'native')
-// Cargo package name of the addon crate. `cargo clean --package` needs it
-// by name, and it must track `native/Cargo.toml`.
-const crateName = 'runwa-native'
-const napiCli = join(
-  projectDir,
-  'node_modules',
-  '@napi-rs',
-  'cli',
-  'scripts',
-  'index.js'
-)
+// @napi-rs/cli 3 is an ES module whose bin is `dist/cli.js`.
+const napiCli = join(projectDir, 'node_modules', '@napi-rs', 'cli', 'dist', 'cli.js')
 
 const platformAliases = new Map([
   ['windows', 'win32'],
@@ -120,33 +111,15 @@ function assertFile(filePath, hint) {
 }
 
 /**
- * Delete this crate's compiled artifacts so the build that follows really
- * compiles it. Dependencies stay cached, so it costs a few seconds.
- *
- * `napi build` does not derive `index.js` / `index.d.ts` from the compiled
- * binary. It points cargo at a temp file via `TYPE_DEF_TMP_PATH`, the
- * `#[napi]` proc-macro appends every type definition there *while the crate
- * compiles*, and napi reads that file back to emit the loader. On a cargo
- * cache hit the macro never runs and nothing is written, so whether a loader
- * appears comes down to whether that temp file survived since the last real
- * compile — and it lives in the OS temp directory (`/var/folders/…` on
- * macOS), which is purged on a schedule nothing here controls. When it is
- * gone, napi emits no loader and says nothing; because this script deletes
- * the previous one up front, the checkout is left holding a binary that
- * cannot be required at all, and re-running only repeats the failure.
- *
- * Forcing the compile is what the release path always assumed it was doing:
- * `removeGeneratedBindings(…, { includeLoader: true })` is documented as
- * safe *because* "release builds always rebuild from scratch". Nothing made
- * that true until now. It also earns the stronger property the assumption
- * implied — the loader ships generated from the source being shipped, not
- * from whatever revision a leftover temp file happened to describe.
+ * Every build below may hit cargo's cache (`Finished in 0.05s`) and still
+ * emit a loader generated from the source being shipped: @napi-rs/cli 3
+ * keeps the `#[napi]` type definitions in `native/target/napi-rs/`, keyed on
+ * the crate's build inputs, and when that folder is missing it forces the
+ * crate to recompile (`NAPI_FORCE_BUILD_<CRATE>`, which napi-build watches)
+ * so the proc-macro writes them again. CLI 2 kept them in a file in the OS
+ * temp directory and skipped the loader without a word once that was purged,
+ * which is why this script used to `cargo clean --package` before each build.
  */
-function forceCrateRecompile(cargoPath, target, env) {
-  const args = ['clean', '--release', '--package', crateName]
-  if (target) args.push('--target', target)
-  run(cargoPath, args, nativeDir, env)
-}
 
 function buildCurrentPlatform() {
   if (process.platform === 'win32' && process.arch !== 'x64') {
@@ -154,7 +127,6 @@ function buildCurrentPlatform() {
       `electron-builder.yml currently ships Windows x64 only; this host is ${process.arch}.`
     )
   }
-  forceCrateRecompile('cargo', null, process.env)
   runNapi(['build', '--platform', '--release'])
 }
 
@@ -178,12 +150,10 @@ function buildUniversalMacAddon() {
     RUSTC: rustcPath
   }
 
-  forceCrateRecompile(cargoPath, x64Target, rustupToolchainEnv)
   runNapi(
     ['build', '--platform', '--release', '--target', x64Target],
     rustupToolchainEnv
   )
-  forceCrateRecompile(cargoPath, arm64Target, rustupToolchainEnv)
   runNapi(
     ['build', '--platform', '--release', '--target', arm64Target],
     rustupToolchainEnv
@@ -191,12 +161,14 @@ function buildUniversalMacAddon() {
   assertFile(x64Binary)
   assertFile(arm64Binary)
 
-  runNapi(['universal', '--dir', '.', '--dist', '.'])
+  // `napi universalize` (CLI 2's `napi universal`) runs `lipo -create` on
+  // the two thin binaries and fails when lipo does.
+  runNapi(['universalize', '--output-dir', '.'])
   assertFile(universalBinary)
-  // napi 2.x does not propagate lipo's exit status from `napi universal`.
-  // Verify both slices explicitly before allowing electron-builder to run.
-  // One arch per call: newer lipo reads any extra argument after the first
-  // arch as a second input file and refuses the whole check.
+  // Check both slices anyway before electron-builder runs: this is the one
+  // binary both macOS packages load. One arch per call: newer lipo reads any
+  // extra argument after the first arch as a second input file and refuses
+  // the whole check.
   for (const arch of ['x86_64', 'arm64']) {
     run('lipo', [universalBinary, '-verify_arch', arch], nativeDir)
   }
@@ -211,13 +183,12 @@ function buildUniversalMacAddon() {
 function validateGeneratedPackage() {
   const wrapperPath = join(nativeDir, 'index.js')
   const typesPath = join(nativeDir, 'index.d.ts')
-  // The crate is force-recompiled above precisely so napi always has fresh
-  // type defs to generate these from. Reaching here means codegen itself
-  // failed, which is a different problem than a stale checkout — say so.
+  // napi regenerates these on every build (see the note above
+  // buildCurrentPlatform). Reaching here means codegen itself failed.
   const loaderHint =
-    'napi emitted no JS loader despite a forced recompile. Check that the ' +
-    '`#[napi]` macros still expand and that `napi build` can write to ' +
-    'TYPE_DEF_TMP_PATH in the OS temp directory.'
+    'napi emitted no JS loader. Check that napi-derive is version 3 with its ' +
+    '`type-def` feature (CLI 3 cannot read the type definitions napi-derive 2 ' +
+    'writes) and that the `#[napi]` macros still expand.'
   assertFile(wrapperPath, loaderHint)
   assertFile(typesPath, loaderHint)
 
@@ -279,7 +250,7 @@ function validateGeneratedPackage() {
   )
 }
 
-removeGeneratedBindings(nativeDir, 'native-release', { includeLoader: true })
+removeGeneratedBindings(nativeDir, 'native-release')
 if (process.platform === 'darwin') {
   buildUniversalMacAddon()
 } else {

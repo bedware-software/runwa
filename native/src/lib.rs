@@ -3,6 +3,12 @@
 #[macro_use]
 extern crate napi_derive;
 
+// The JS-callback parameters below are spelled out in full (the same type as
+// `remap::JsCallback`) so napi-derive types them as functions in index.d.ts.
+use napi::bindgen_prelude::Unknown;
+use napi::threadsafe_function::ThreadsafeFunction;
+use napi::Status;
+
 #[cfg(target_os = "windows")]
 mod windows_impl;
 
@@ -213,13 +219,12 @@ pub fn get_current_desktop_number() -> napi::Result<u32> {
 /// threadsafe function. Registered once at startup; calling again replaces the
 /// previous subscriber. No-op on platforms without virtual desktops (Linux).
 #[napi]
-pub fn set_desktop_change_callback(callback: napi::JsFunction) -> napi::Result<()> {
+pub fn set_desktop_change_callback(
+    callback: ThreadsafeFunction<u32, Unknown<'static>, u32, Status, false>,
+) -> napi::Result<()> {
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     {
-        use napi::threadsafe_function::{ErrorStrategy, ThreadSafeCallContext, ThreadsafeFunction};
-        let tsfn: ThreadsafeFunction<u32, ErrorStrategy::Fatal> = callback
-            .create_threadsafe_function(0, |ctx: ThreadSafeCallContext<u32>| Ok(vec![ctx.value]))?;
-        remap::desktop::set_callback(tsfn);
+        remap::desktop::set_callback(callback);
         Ok(())
     }
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
@@ -460,13 +465,10 @@ pub fn start_keyboard_remap(rules_json: String) -> napi::Result<u32> {
 /// through a threadsafe function, so JS opens the module the same way its
 /// direct-launch hotkey would. Calling again replaces the previous subscriber.
 #[napi]
-pub fn set_open_module_callback(callback: napi::JsFunction) -> napi::Result<()> {
-    use napi::threadsafe_function::ThreadSafeCallContext;
-    let tsfn: remap::module_launch::OpenModuleFn = callback.create_threadsafe_function(
-        0,
-        |ctx: ThreadSafeCallContext<String>| ctx.env.create_string(&ctx.value).map(|s| vec![s]),
-    )?;
-    remap::module_launch::set_callback(tsfn);
+pub fn set_open_module_callback(
+    callback: ThreadsafeFunction<String, Unknown<'static>, String, Status, false>,
+) -> napi::Result<()> {
+    remap::module_launch::set_callback(callback);
     Ok(())
 }
 
@@ -474,13 +476,10 @@ pub fn set_open_module_callback(callback: napi::JsFunction) -> napi::Result<()> 
 /// keyboard-remap rule fires. JS spawns it; the hook thread only enqueues.
 /// Calling again replaces the previous subscriber.
 #[napi]
-pub fn set_shell_command_callback(callback: napi::JsFunction) -> napi::Result<()> {
-    use napi::threadsafe_function::ThreadSafeCallContext;
-    let tsfn: remap::module_launch::OpenModuleFn = callback.create_threadsafe_function(
-        0,
-        |ctx: ThreadSafeCallContext<String>| ctx.env.create_string(&ctx.value).map(|s| vec![s]),
-    )?;
-    remap::module_launch::set_shell_callback(tsfn);
+pub fn set_shell_command_callback(
+    callback: ThreadsafeFunction<String, Unknown<'static>, String, Status, false>,
+) -> napi::Result<()> {
+    remap::module_launch::set_shell_callback(callback);
     Ok(())
 }
 
