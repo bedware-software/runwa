@@ -39,6 +39,21 @@ use once_cell::sync::Lazy;
 use parking_lot::Mutex;
 use std::collections::HashMap;
 
+/// A JS subscriber the hook thread pushes one value to: `(value) => void`.
+/// `CalleeHandled = false` (napi 2's `ErrorStrategy::Fatal`) passes the value
+/// alone, with no leading error argument; there is no error channel, and the
+/// JS return value is ignored. Referenced (not weak) and unbounded, as the
+/// napi 2 `create_threadsafe_function(0, …)` callbacks were. `lib.rs` spells
+/// the full type out in its `#[napi]` signatures so the generated
+/// `index.d.ts` shows a function type rather than this alias.
+pub type JsCallback<T> = napi::threadsafe_function::ThreadsafeFunction<
+    T,
+    napi::bindgen_prelude::Unknown<'static>,
+    T,
+    napi::Status,
+    false,
+>;
+
 /// Handle returned to JS. Opaque integer.
 pub type HandleId = u32;
 

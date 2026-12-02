@@ -18,13 +18,13 @@
 
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
-use napi::threadsafe_function::{ErrorStrategy, ThreadsafeFunction, ThreadsafeFunctionCallMode};
+use napi::threadsafe_function::ThreadsafeFunctionCallMode;
 use once_cell::sync::Lazy;
 use parking_lot::Mutex;
 
-/// JS subscriber signature: `(zeroBasedDesktop: number) => void`. `Fatal`
-/// error strategy — there is no error channel, we only ever push a number.
-pub type DesktopChangeFn = ThreadsafeFunction<u32, ErrorStrategy::Fatal>;
+/// JS subscriber signature: `(zeroBasedDesktop: number) => void`. No error
+/// channel — we only ever push a number (see `JsCallback`).
+pub type DesktopChangeFn = super::JsCallback<u32>;
 
 static CURRENT: AtomicU32 = AtomicU32::new(0);
 static CALLBACK: Lazy<Mutex<Option<DesktopChangeFn>>> = Lazy::new(|| Mutex::new(None));
