@@ -137,6 +137,11 @@ class SettingsWindow {
       this.offNativeThemeChange?.()
       this.offNativeThemeChange = null
       this.window = null
+      // Equal to the startup count in index.ts on every close; see
+      // MAX_CHANGE_LISTENERS in settings-store.ts.
+      console.log(
+        `[settings-window] closed, ${settingsStore.listenerCount('change')} settings change listeners`
+      )
     })
 
     // Initial tab is baked into the hash fragment so the renderer can read

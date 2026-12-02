@@ -284,6 +284,13 @@ app.whenReady().then(async () => {
   //     already up. Builds the app index and its icons now rather than on
   //     the first palette open after login; see each module's `prewarm`.
   void moduleRegistry.prewarm()
+
+  // The baseline for MAX_CHANGE_LISTENERS in settings-store.ts. The Settings
+  // window logs the count again when it closes; a number that grows from one
+  // close to the next is a listener leak.
+  console.log(
+    `[settings] ${settingsStore.listenerCount('change')} change listeners after startup`
+  )
 })
 
 // Background launcher: never quit when all windows close.
