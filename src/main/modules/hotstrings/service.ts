@@ -186,28 +186,28 @@ class HotstringService {
           continue
         }
       }
-      this.fireReplacement(rule)
+      void this.fireReplacement(rule)
       return
     }
   }
 
-  private fireReplacement(rule: HotstringRule): void {
+  private async fireReplacement(rule: HotstringRule): Promise<void> {
     // Stamp the quiet window *before* we synthesise anything so inbound
     // events from the backspace / paste chord are ignored.
     this.suppressUntil = Date.now() + REPLACEMENT_QUIET_WINDOW_MS
     this.buffer = ''
 
-    const saved = safeReadClipboard()
+    const saved = await safeReadClipboard()
 
     try {
       // Erase the trigger characters the user just typed. Done in both
       // modes — clipboard mode still wants the trigger gone from the
       // field where it was typed.
       uiohookBridge.simulateBackspaces(rule.trigger.length)
-      clipboard.writeText(rule.replacement)
+      await clipboard.writeText(rule.replacement)
     } catch (err) {
       console.warn('[hotstrings] replacement failed:', err)
-      restoreClipboard(saved)
+      void restoreClipboard(saved)
       return
     }
 
@@ -222,14 +222,14 @@ class HotstringService {
         message: `Press ${PASTE_SHORTCUT} to paste`,
         durationMs: MANUAL_PASTE_HINT_DURATION_MS
       })
-      setTimeout(() => restoreClipboard(saved), CLIPBOARD_MODE_HOLD_MS)
+      setTimeout(() => void restoreClipboard(saved), CLIPBOARD_MODE_HOLD_MS)
       return
     }
 
     if (!simulatePaste()) {
       // Paste failed — restore the clipboard immediately so the user
       // doesn't lose their previous clipboard contents for nothing.
-      restoreClipboard(saved)
+      void restoreClipboard(saved)
       return
     }
 
@@ -237,22 +237,22 @@ class HotstringService {
     // previous clipboard value back. Too short and some apps grab the
     // restored text instead; too long and the user might try to paste
     // manually and get the replacement a second time.
-    setTimeout(() => restoreClipboard(saved), CLIPBOARD_RESTORE_DELAY_MS)
+    setTimeout(() => void restoreClipboard(saved), CLIPBOARD_RESTORE_DELAY_MS)
   }
 }
 
-function safeReadClipboard(): string | null {
+async function safeReadClipboard(): Promise<string | null> {
   try {
-    return clipboard.readText()
+    return await clipboard.readText()
   } catch {
     return null
   }
 }
 
-function restoreClipboard(previous: string | null): void {
+async function restoreClipboard(previous: string | null): Promise<void> {
   if (previous === null) return
   try {
-    clipboard.writeText(previous)
+    await clipboard.writeText(previous)
   } catch (err) {
     console.warn('[hotstrings] clipboard restore failed:', err)
   }

@@ -22,7 +22,6 @@ import {
   X
 } from '@/lib/lucide-icons'
 import { CURRENT_OS } from '@/lib/platform'
-import { cn } from '@/lib/utils'
 
 const MAX_NAME_LENGTH = 100
 const MAX_ACTION_LENGTH = 4096

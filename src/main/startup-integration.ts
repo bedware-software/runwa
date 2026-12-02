@@ -70,13 +70,10 @@ function computeDesiredState(s: StartupSettings): DesiredState {
  */
 function applyRunKey(enabled: boolean): void {
   try {
-    app.setLoginItemSettings({
-      openAtLogin: enabled,
-      // Start hidden — runwa is a tray-only launcher. No point
-      // surfacing a window the user didn't ask for on boot. (macOS-only
-      // flag; on Windows runwa already comes up tray-only.)
-      openAsHidden: enabled
-    })
+    // runwa comes up tray-only on its own, so no "start hidden" flag is
+    // needed (Electron 44 dropped macOS's `openAsHidden`, which only worked
+    // up to macOS 12).
+    app.setLoginItemSettings({ openAtLogin: enabled })
   } catch (err) {
     console.warn('[startup] setLoginItemSettings failed:', err)
   }

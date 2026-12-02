@@ -6,8 +6,7 @@ import {
   DEFAULT_SETTINGS,
   type LightBackground,
   type Settings,
-  type SettingsTabId,
-  type Theme
+  type SettingsTabId
 } from '@shared/types'
 
 const iconPath = app.isPackaged

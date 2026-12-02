@@ -25,7 +25,7 @@ class FlashcardsStore {
     if (this.store) return
     this.store = new Store<PersistedShape>({
       name: 'runwa-flashcards',
-      defaults: DEFAULTS
+      defaults: { ...DEFAULTS }
     })
   }
 

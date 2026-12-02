@@ -111,6 +111,7 @@ function getConfig(): Record<string, ModuleConfigValue> {
   const stored = settings.modules[MODULE_ID]?.config ?? {}
   const defaults: Record<string, ModuleConfigValue> = {}
   for (const field of MANIFEST.configFields ?? []) {
+    if (field.type === 'action') continue
     defaults[field.key] = field.defaultValue as ModuleConfigValue
   }
   return { ...defaults, ...stored }
@@ -222,7 +223,7 @@ export function createGroqSttModule(): PaletteModule {
         prompt
       })
       if (text) {
-        clipboard.writeText(text)
+        await clipboard.writeText(text)
         // Auto-paste: briefly yield so the indicator's hide + focus
         // handoff settles, then synthesize Ctrl+V (or Cmd+V) into
         // whatever window currently has keyboard focus. If uiohook

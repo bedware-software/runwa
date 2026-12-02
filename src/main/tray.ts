@@ -62,7 +62,9 @@ class TrayManager {
       }
     }
     settingsStore.on('change', settingsListener)
-    this.settingsListener = (): void => settingsStore.off('change', settingsListener)
+    this.settingsListener = (): void => {
+      settingsStore.off('change', settingsListener)
+    }
   }
 
   dispose(): void {

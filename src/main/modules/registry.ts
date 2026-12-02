@@ -20,6 +20,7 @@ function defaultConfigFromManifest(
 ): Record<string, ModuleConfigValue> {
   const out: Record<string, ModuleConfigValue> = {}
   for (const f of m.manifest.configFields ?? []) {
+    if (f.type === 'action') continue
     out[f.key] = f.defaultValue
   }
   return out

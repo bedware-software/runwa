@@ -476,7 +476,7 @@ export function registerIpcHandlers(): void {
   ipcMain.handle('clipboard:write-text', async (event, text: unknown) => {
     assertSenderWindow(event, settingsWindow.getBrowserWindow(), 'Copy')
     if (typeof text !== 'string' || text.length > 4096) throw new Error('Copy: bad text')
-    clipboard.writeText(text)
+    await clipboard.writeText(text)
   })
 
   // Palette / settings window control

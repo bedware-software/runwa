@@ -268,7 +268,7 @@ export function createFlashcardsModule(): PaletteModule {
         // is reliable in Electron — `navigator.clipboard.writeText`
         // in the renderer can fail without explicit permissions.
         try {
-          clipboard.writeText(flashcardsService.readLlmPrompt())
+          await clipboard.writeText(flashcardsService.readLlmPrompt())
         } catch (err) {
           console.warn('[flashcards] clipboard.writeText failed', err)
         }

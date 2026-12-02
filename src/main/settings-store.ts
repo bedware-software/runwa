@@ -23,7 +23,9 @@ class SettingsStore extends EventEmitter {
     if (this.store) return
     this.store = new Store<Settings>({
       name: 'runwa-settings',
-      defaults: DEFAULT_SETTINGS
+      // Spread: electron-store's DefaultsOf<T> wants an index signature,
+      // which an interface type doesn't carry.
+      defaults: { ...DEFAULT_SETTINGS }
     })
   }
 

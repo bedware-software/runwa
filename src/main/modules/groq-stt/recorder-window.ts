@@ -58,7 +58,7 @@ class RecorderWindow {
           this.window &&
           !this.window.isDestroyed() &&
           wc.id === this.window.webContents.id &&
-          (permission === 'media' || permission === 'microphone')
+          permission === 'media'
         ) {
           callback(true)
           return

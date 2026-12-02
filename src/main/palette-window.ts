@@ -149,7 +149,7 @@ function hasEnoughVisibleArea(rect: Rect): boolean {
   return false
 }
 
-function centeredPosition(width: number, height: number): { x: number; y: number } {
+function centeredPosition(width: number): { x: number; y: number } {
   const cursor = screen.getCursorScreenPoint()
   const display = screen.getDisplayNearestPoint(cursor)
   const { x: dx, y: dy, width: dw, height: dh } = display.workArea
@@ -172,7 +172,7 @@ function resolvePalettePosition(width: number, height: number): { x: number; y: 
   ) {
     return { x: saved.x, y: saved.y }
   }
-  return centeredPosition(width, height)
+  return centeredPosition(width)
 }
 
 class PaletteWindow {
