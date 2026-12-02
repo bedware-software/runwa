@@ -22,6 +22,7 @@ import { createRequire } from 'node:module'
 import { delimiter, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+import { checkRustVersion } from './check-rust-version.mjs'
 import { removeGeneratedBindings } from './clean-native-bindings.mjs'
 
 const scriptDir = dirname(fileURLToPath(import.meta.url))
@@ -250,6 +251,15 @@ function validateGeneratedPackage() {
   )
 }
 
+// Before anything is deleted: an old rustc would otherwise fail the build
+// below only after the checkout's bindings are gone. The reason alone, not a
+// stack trace: it is the user's toolchain, not this script, that is wrong.
+try {
+  checkRustVersion(nativeDir, 'native-release')
+} catch (error) {
+  console.error(`[native-release] ${error.message}`)
+  process.exit(1)
+}
 removeGeneratedBindings(nativeDir, 'native-release')
 if (process.platform === 'darwin') {
   buildUniversalMacAddon()

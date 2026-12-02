@@ -135,6 +135,14 @@ try {
     throw 'Runwa runs as administrator, so this shell cannot stop it. Rerun from an elevated PowerShell.'
   }
 
+  # Same for a rustc older than native/Cargo.toml's rust-version: at step 2/7 it would fail
+  # after a commit, and after the build has deleted the addon's generated bindings.
+  # 2>&1 brings the reason into the RESULT line; 'Continue' as in step 2/7.
+  $rustCheck = & { $ErrorActionPreference = 'Continue'; node scripts/check-rust-version.mjs 2>&1 }
+  $rustCheck = ($rustCheck | ForEach-Object { "$_" }) -join ' '
+  if ($LASTEXITCODE -ne 0) { throw $rustCheck }
+  Write-Host $rustCheck
+
   Step '1/7 Commit'
   $oldVersion = Get-PkgVersion
   $status = git status --porcelain

@@ -36,6 +36,10 @@ case $(uname -m) in
   *)      die "unsupported architecture $(uname -m)" ;;
 esac
 
+# A rustc older than native/Cargo.toml's rust-version would fail step 2/7 only after a commit,
+# and after the build has deleted the addon's generated bindings. Refuse it now.
+node scripts/check-rust-version.mjs || die "the Rust toolchain cannot build native/, see above"
+
 step "1/7 Commit"
 old_version=$(pkg_version)
 if [[ -z $(git status --porcelain) ]]; then

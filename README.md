@@ -298,7 +298,7 @@ npm run build:native   # compile the Rust native addon
 npm run dev
 ```
 
-- Requires a Rust toolchain for the `native/` crate.
+- Requires Rust 1.88 or newer for the `native/` crate (`rust-version` in `native/Cargo.toml`); `rustup update stable` keeps it current. The native build checks the version before it touches `native/` and stops with that hint when rustc is older.
 - `npm run typecheck` runs the TypeScript check.
 - `npm run screenshots` builds the renderer and takes pictures of the palette, Settings and the notification strip into `release/screenshots-preview/`. It opens the built renderer in headless Chromium (Playwright) with sample data in place of the app's backend; Runwa itself is not started and no window appears. After a successful run, the script also refreshes the frames linked under Feature tour in `docs/screenshots/` (dark) and their light-theme twins in `docs/screenshots/light/`. Commit those images with this README. bedware.software reads the introduction, Highlights bullets and Feature tour entries on its next build.
 - A development run is named "Runwa Dev" and keeps its data in a separate folder, so it can run next to an installed copy.
