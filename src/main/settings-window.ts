@@ -9,9 +9,11 @@ import {
   type SettingsTabId
 } from '@shared/types'
 
+// Windows takes the plate (.ico, no macOS tile) for the window and taskbar icon.
+const iconFile = process.platform === 'win32' ? 'icon.ico' : 'icon.png'
 const iconPath = app.isPackaged
-  ? path.join(process.resourcesPath, 'icon.png')
-  : path.join(app.getAppPath(), 'resources', 'icon.png')
+  ? path.join(process.resourcesPath, iconFile)
+  : path.join(app.getAppPath(), 'resources', iconFile)
 
 const isMac = process.platform === 'darwin'
 

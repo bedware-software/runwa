@@ -39,9 +39,12 @@ extraResources:
       - package.json
   - from: resources/icon.png
     to: icon.png
-  # Per-desktop-number tray icons (1.png…10.png, +.png) in the
-  # `black-on-white` set. Used by the tray manager to reflect the current
-  # virtual desktop.
+  - from: resources/icon.ico
+    to: icon.ico
+  # Tray icons in the `plate` set (bedware design system): the runwa mark
+  # and per-desktop-number plates (mark, 1…10, +) as .png + @2x.png for the
+  # macOS menu bar and .ico for the Windows tray. Used by the tray manager to
+  # reflect the current virtual desktop.
   - from: resources/tray-icons
     to: tray-icons
   # The runwa-notify command (Notifications module): a .cmd + .ps1 pair for
@@ -61,6 +64,8 @@ asarUnpack:
 # uiohook-napi through node-gyp — which breaks on Python 3.12+ (distutils gone).
 npmRebuild: false
 win:
+  # The plate itself (no macOS tile); 16–32 px drawn on the pixel grid.
+  icon: resources/icon.ico
   target:
     - target: nsis
       arch:

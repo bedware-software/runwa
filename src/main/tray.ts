@@ -1,5 +1,4 @@
 import { app, Menu, MenuItemConstructorOptions, nativeImage, Tray } from 'electron'
-import { readFileSync } from 'fs'
 import path from 'path'
 import { settingsWindow } from './settings-window'
 import { resetCapsLockRemap } from './modules/keyboard-remap/hidutil'
@@ -13,8 +12,11 @@ import {
 
 /**
  * System tray icon. On Windows, the icon reflects the current virtual
- * desktop number (1..10, `+` for 11+). A single `black-on-white` icon set
- * is used regardless of the OS light/dark preference.
+ * desktop number (1..10, `+` for 11+). The icons are the bedware plate
+ * (brand design system, bedware-design `npm run icons:apps`): a yellow plate
+ * with cut corners and a bottom edge, the runwa mark or the desktop number
+ * on it. Coloured, not a macOS template, so one set serves light and dark
+ * menu bars and taskbars.
  *
  * Desktop detection: event-driven, no polling. The keyboard-remap module's
  * `switch_to_workspace` / `move_to_workspace` rule actions push the new
@@ -24,7 +26,7 @@ import {
  * API), then macOS tracks subsequent runwa-initiated switches.
  */
 
-const MAX_NUMBERED_DESKTOP = 10 // we ship 1.ico…10.ico, then +.ico
+const MAX_NUMBERED_DESKTOP = 10 // we ship 1…10, then +
 
 class TrayManager {
   private tray: Tray | null = null
@@ -193,51 +195,30 @@ class TrayManager {
     }
   }
 
-  /**
-   * Resolve the path to the .png file for the given desktop index (0-based)
-   * and hand Electron the NativeImage.
-   */
+  /** The plate with the desktop number for the given desktop index (0-based). */
   private iconForDesktop(zeroBased: number): Electron.NativeImage {
     const humanNum = zeroBased + 1
-    const fileBase = humanNum > MAX_NUMBERED_DESKTOP ? '+' : String(humanNum)
-    // One 44×44 PNG per number — single source, no Retina sibling file, no
-    // Windows-specific .ico. On macOS we read the bytes ourselves and hand
-    // them to `createFromBuffer` with width/height 22 and scaleFactor 2 so
-    // the 44px image reports itself as a 22pt @2x asset (correct menu-bar
-    // size, sharp on Retina). On Windows/Linux `createFromPath` loads the
-    // raw 44×44 and the tray shell downscales to fit the notification slot.
-    const iconPath = path.join(this.iconsRoot(), 'black-on-white', `${fileBase}.png`)
-    const img =
-      process.platform === 'darwin'
-        ? this.loadAt2x(iconPath)
-        : nativeImage.createFromPath(iconPath)
-    if (img.isEmpty()) {
-      console.warn(`[tray] icon missing at ${iconPath} — falling back to app icon`)
-      return this.fallbackIcon()
-    }
-    return img
+    return this.plateIcon(humanNum > MAX_NUMBERED_DESKTOP ? '+' : String(humanNum))
   }
 
-  /** macOS helper: load a 44×44 PNG as a 22pt @2x native image. */
-  private loadAt2x(iconPath: string): Electron.NativeImage {
-    try {
-      const buffer = readFileSync(iconPath)
-      return nativeImage.createFromBuffer(buffer, {
-        width: 22,
-        height: 22,
-        scaleFactor: 2
-      })
-    } catch (err) {
-      console.warn(`[tray] failed to read ${iconPath}:`, err)
-      return nativeImage.createEmpty()
-    }
-  }
-
+  /** The plate with the runwa mark (chevron and cursor): no desktop number. */
   private fallbackIcon(): Electron.NativeImage {
-    const p = app.isPackaged
-      ? path.join(process.resourcesPath, 'icon.png')
-      : path.join(app.getAppPath(), 'resources', 'icon.png')
-    return nativeImage.createFromPath(p).resize({ width: 16, height: 16 })
+    return this.plateIcon('mark')
+  }
+
+  /**
+   * Load one plate icon by name (`mark`, `1`…`10`, `+`) from the `plate` set.
+   * macOS: `<name>.png` is 18×18 (18pt menu-bar icon) and Electron picks up
+   * the `<name>@2x.png` sibling (36×36) for Retina by itself. Windows: an
+   * .ico with 16, 20, 24, 32, 40 and 48 px, so the shell takes the size for
+   * the display scale instead of downscaling one bitmap. Linux: the PNG.
+   */
+  private plateIcon(name: string): Electron.NativeImage {
+    const ext = process.platform === 'win32' ? 'ico' : 'png'
+    const iconPath = path.join(this.iconsRoot(), 'plate', `${name}.${ext}`)
+    const img = nativeImage.createFromPath(iconPath)
+    if (img.isEmpty()) console.warn(`[tray] icon missing at ${iconPath}`)
+    return img
   }
 
   private iconsRoot(): string {
