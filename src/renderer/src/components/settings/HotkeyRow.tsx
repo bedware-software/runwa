@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Badge, LinkButton, PanelRow, Tag } from '@bedware/ui'
+import { Badge, LinkButton, OverrideNote, PanelRow, Tag } from '@bedware/ui'
 import { HotkeyRecorder } from './HotkeyRecorder'
 import { Hotkey } from '../ui/Hotkey'
 
@@ -59,27 +59,26 @@ export function HotkeyRow({
           )}
         </div>
         <div className="text-xs text-muted-foreground">{description}</div>
-        {remapTriggers && remapTriggers.length > 0 && (
-          <div
-            className="flex flex-wrap items-center gap-1.5 text-xs"
-            title="An open_module rule in keyboard-rules.yaml opens this module. The hotkey below keeps working too."
-          >
-            <Badge tone="warning">Overridden by remapper</Badge>
-            {remapTriggers.map((t) => {
-              // "Left Shift (tap)" → chip the key, keep "(tap)" as text.
-              const tap = t.endsWith(' (tap)')
-              const keys = tap ? t.slice(0, -' (tap)'.length) : t
-              return (
-                <span key={t} className="flex items-center gap-1">
-                  <Hotkey value={keys} />
-                  {tap && <span className="text-muted-foreground">tap</span>}
-                </span>
-              )
-            })}
-          </div>
-        )}
         <HotkeyRecorder value={value} defaultValue={defaultValue} onChange={onChange} />
       </div>
+      {remapTriggers && remapTriggers.length > 0 && (
+        <OverrideNote
+          by="remapper"
+          title="An open_module rule in keyboard-rules.yaml opens this module. The hotkey above keeps working too."
+        >
+          {remapTriggers.map((t) => {
+            // "Left Shift (tap)" → chip the key, keep "(tap)" as text.
+            const tap = t.endsWith(' (tap)')
+            const keys = tap ? t.slice(0, -' (tap)'.length) : t
+            return (
+              <span key={t} className="flex items-center gap-1">
+                <Hotkey value={keys} />
+                {tap && <span className="text-muted-foreground">tap</span>}
+              </span>
+            )
+          })}
+        </OverrideNote>
+      )}
     </PanelRow>
   )
 }
