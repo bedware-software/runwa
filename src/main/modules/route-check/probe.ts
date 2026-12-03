@@ -27,6 +27,81 @@ export interface NetworkProbe {
   vpnUp(): Promise<string[]>
   /** Configured DNS servers, each with the route its queries take. */
   dns(): Promise<DnsEntry[]>
+  /** DNS search suffixes the resolver appends to a short name (`jira`), in order. */
+  searchSuffixes(): Promise<string[]>
+  /** The system proxy browsers follow, or null when there is none. */
+  proxy(): Promise<SystemProxy | null>
+}
+
+export interface SystemProxy {
+  /** `host:port` of a fixed proxy, when one is on. */
+  server?: string
+  /** Address of a proxy auto-config script, when one is set. */
+  pac?: string
+}
+
+const execFileAsync = promisify(execFile)
+
+async function run(cmd: string, args: string[]): Promise<string> {
+  const { stdout } = await execFileAsync(cmd, args, { timeout: 5000, windowsHide: true })
+  return stdout
+}
+
+function uniqueSuffixes(list: readonly string[]): string[] {
+  const out: string[] = []
+  for (const raw of list) {
+    const s = raw.trim().replace(/^\.+|\.+$/g, '').toLowerCase()
+    if (s && !out.includes(s)) out.push(s)
+  }
+  return out
+}
+
+// ── Windows: registry ────────────────────────────────────────────────────
+
+/** `reg query` lines: `    <name>    REG_SZ    <value>`. Values of every key, in order. */
+async function regValues(key: string, recursive = false): Promise<Array<[string, string]>> {
+  const out = await run('reg.exe', ['query', key, ...(recursive ? ['/s'] : [])]).catch(() => '')
+  const values: Array<[string, string]> = []
+  for (const line of out.split(/\r?\n/)) {
+    const m = line.match(/^ {4}(.+?) {4}REG_\w+ {4}(.*)$/)
+    if (m) values.push([m[1], m[2].trim()])
+  }
+  return values
+}
+
+const TCPIP = 'HKLM\\SYSTEM\\CurrentControlSet\\Services\\Tcpip\\Parameters'
+const DNS_POLICY = 'HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows NT\\DNSClient'
+const INTERNET_SETTINGS = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings'
+
+/**
+ * Windows completes a short name with the global suffix search list (set by
+ * policy or in the adapter settings) when there is one, and otherwise with
+ * the primary DNS suffix followed by each adapter's own suffix.
+ */
+async function windowsSearchSuffixes(): Promise<string[]> {
+  const [policy, params, interfaces] = await Promise.all([
+    regValues(DNS_POLICY),
+    regValues(TCPIP),
+    regValues(`${TCPIP}\\Interfaces`, true)
+  ])
+  const value = (values: Array<[string, string]>, name: string): string =>
+    values.find(([n]) => n === name)?.[1] ?? ''
+  const globalList = value(policy, 'SearchList') || value(params, 'SearchList')
+  if (globalList) return uniqueSuffixes(globalList.split(/[,\s]+/))
+  const perAdapter = interfaces
+    .filter(([n]) => n === 'Domain' || n === 'DhcpDomain')
+    .map(([, v]) => v)
+  return uniqueSuffixes([value(policy, 'PrimaryDnsSuffix') || value(params, 'Domain'), ...perAdapter])
+}
+
+async function windowsProxy(): Promise<SystemProxy | null> {
+  const values = await regValues(INTERNET_SETTINGS)
+  const value = (name: string): string => values.find(([n]) => n === name)?.[1] ?? ''
+  const enabled = /^0x0*1$/i.test(value('ProxyEnable'))
+  const proxy: SystemProxy = {}
+  if (enabled && value('ProxyServer')) proxy.server = value('ProxyServer')
+  if (value('AutoConfigURL')) proxy.pac = value('AutoConfigURL')
+  return proxy.server || proxy.pac ? proxy : null
 }
 
 // ── Windows ──────────────────────────────────────────────────────────────
@@ -171,18 +246,14 @@ export function createWindowsProbe(): NetworkProbe {
         configuredOn: displayName(i),
         servers: routesWith(mod, interfaces, servers)
       }))
-    }
+    },
+
+    searchSuffixes: windowsSearchSuffixes,
+    proxy: windowsProxy
   }
 }
 
 // ── macOS ────────────────────────────────────────────────────────────────
-
-const execFileAsync = promisify(execFile)
-
-async function run(cmd: string, args: string[]): Promise<string> {
-  const { stdout } = await execFileAsync(cmd, args, { timeout: 5000 })
-  return stdout
-}
 
 /** `route -n get` prints `   interface: en0`, `     gateway: 192.168.1.1`, … */
 function field(text: string, name: string): string | undefined {
@@ -393,6 +464,32 @@ export function createMacProbe(): NetworkProbe {
         })
       }
       return entries
+    },
+
+    async searchSuffixes() {
+      // The default resolver's `search domain[n]` lines, in order.
+      const out = await run('/usr/sbin/scutil', ['--dns'])
+      const firstResolver = out.split(/\nresolver #\d+/)[1] ?? ''
+      return uniqueSuffixes(
+        [...firstResolver.matchAll(/search domain\[\d+\]\s*:\s*(\S+)/g)].map((m) => m[1])
+      )
+    },
+
+    async proxy() {
+      const out = await run('/usr/sbin/scutil', ['--proxy'])
+      const value = (key: string): string =>
+        out.match(new RegExp(`^\\s*${key}\\s*:\\s*(\\S+)`, 'm'))?.[1] ?? ''
+      const proxy: SystemProxy = {}
+      for (const kind of ['HTTPS', 'HTTP', 'SOCKS']) {
+        if (value(`${kind}Enable`) === '1' && value(`${kind}Proxy`)) {
+          proxy.server = `${value(`${kind}Proxy`)}:${value(`${kind}Port`)}`
+          break
+        }
+      }
+      if (value('ProxyAutoConfigEnable') === '1' && value('ProxyAutoConfigURLString')) {
+        proxy.pac = value('ProxyAutoConfigURLString')
+      }
+      return proxy.server || proxy.pac ? proxy : null
     }
   }
 }

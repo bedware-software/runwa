@@ -4,8 +4,8 @@ import { ROUTE_CHECK_ID } from '@shared/route-check'
 import type { PaletteModule } from '../types'
 import { notifications } from '../notifications/service'
 import { createProbe } from './probe'
-import { parseTarget, type Report } from './report'
-import { check, hintRow, rowsFor, type CopyAction } from './check'
+import { parseTarget } from './report'
+import { check, hintRow, notFoundRows, rowsFor, type CheckResult, type CopyAction } from './check'
 
 /**
  * Route Check — type a site or an IP, see whether the system sends its
@@ -75,7 +75,7 @@ export function createRouteCheckModule(): PaletteModule {
           hintRow(
             'hint',
             'Type a site or an IP address',
-            'For example youtube.com, https://example.org/page or 8.8.8.8. Enter copies a row.'
+            'For example youtube.com, https://example.org/page, 8.8.8.8, or a short intranet name such as jira. Enter copies a row.'
           )
         ]
       }
@@ -84,38 +84,33 @@ export function createRouteCheckModule(): PaletteModule {
         return [
           hintRow(
             'incomplete',
-            'Keep typing a full domain or IP address',
-            'A domain needs a dot and a top-level part, like example.com.'
+            'Keep typing a domain or IP address',
+            'A full domain ends in a top-level part, like example.com. A short intranet name such as jira works too.'
           )
         ]
       }
 
       await sleep(TYPING_PAUSE_MS, signal)
 
-      let report: Report
+      let result: CheckResult
       try {
-        report = await check(target, probe)
+        result = await check(target, probe)
       } catch (err) {
         if (signal.aborted) return []
-        const message = err instanceof Error ? err.message : String(err)
-        const notFound = /ENOTFOUND|EAI_NONAME|ENODATA|ENOENT/.test(message)
-        const timedOut = message === 'timed out'
+        console.warn('[route-check] check failed:', err)
         return [
           hintRow(
             'error',
-            notFound ? `${target.host}: name not found` : `${target.host}: check failed`,
-            notFound
-              ? 'The system resolver has no address for this name.'
-              : timedOut
-                ? 'The name lookup took longer than 5 seconds.'
-                : message,
+            `${target.host}: check failed`,
+            err instanceof Error ? err.message : String(err),
             'circle-x'
           )
         ]
       }
       if (signal.aborted) return []
-      // Keep the rows in the order built: result, addresses, DNS.
-      return rowsFor(report).map((row, n) => ({ ...row, score: n }))
+      const rows = result.kind === 'report' ? rowsFor(result.report) : notFoundRows(result.notFound)
+      // Keep the rows in the order built: result, DNS, routes.
+      return rows.map((row, n) => ({ ...row, score: n }))
     },
 
     async execute(item) {
