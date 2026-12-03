@@ -1,4 +1,6 @@
 import { isIP } from 'net'
+import type { SystemProxy } from './probe'
+import type { Resolution } from './resolve'
 
 /**
  * Route Check's pure half: what the user typed, which interfaces count as a
@@ -11,19 +13,30 @@ export interface Target {
   host: string
   /** True when the host is an IP address and needs no name resolution. */
   isAddress: boolean
+  /**
+   * A single-label name (`jira`, `git`) that the resolver completes with the
+   * DNS search suffixes, the way a browser on a corporate network does.
+   */
+  short: boolean
 }
 
+const LABEL = '[a-z0-9_]([a-z0-9_-]*[a-z0-9_])?'
+const SHORT_NAME = new RegExp(`^${LABEL}$`)
+const FULL_NAME = new RegExp(`^(${LABEL}\\.)+([a-z]{2,63}|xn--[a-z0-9-]+)$`)
+
 /**
- * Pull a host out of a domain, URL or IP. Returns null for input that can't
- * be a full host yet — a single label ("youtu") while it's still being
- * typed — so the module doesn't send half-typed names to DNS.
+ * Pull a host out of a domain, URL or IP. A single label (`jira`) is a
+ * short intranet name. Returns null for input that is mid-way through a
+ * longer name (`youtube.`, `youtube.c`) so those don't go to DNS.
  */
 export function parseTarget(input: string): Target | null {
   let s = input.trim()
   if (!s) return null
   // A bare IPv6 address would trip the URL parser below.
   const bare = s.replace(/^\[|\]$/g, '')
-  if (isIP(bare)) return { host: bare.toLowerCase(), isAddress: true }
+  if (isIP(bare)) return { host: bare.toLowerCase(), isAddress: true, short: false }
+  // "youtube." is the start of "youtube.com", not the short name "youtube".
+  if (/\.$/.test(s)) return null
 
   if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(s)) s = `http://${s}`
   let hostname: string
@@ -33,12 +46,11 @@ export function parseTarget(input: string): Target | null {
     return null
   }
   hostname = hostname.replace(/^\[|\]$/g, '').replace(/\.$/, '').toLowerCase()
-  if (isIP(hostname)) return { host: hostname, isAddress: true }
+  if (isIP(hostname)) return { host: hostname, isAddress: true, short: false }
+  if (SHORT_NAME.test(hostname)) return { host: hostname, isAddress: false, short: true }
   // At least two labels, the last one alphabetic (or punycode).
-  if (!/^([a-z0-9_]([a-z0-9_-]*[a-z0-9_])?\.)+([a-z]{2,63}|xn--[a-z0-9-]+)$/.test(hostname)) {
-    return null
-  }
-  return { host: hostname, isAddress: false }
+  if (!FULL_NAME.test(hostname)) return null
+  return { host: hostname, isAddress: false, short: false }
 }
 
 /** A network interface, reduced to what the report needs. */
@@ -203,6 +215,10 @@ export interface Report {
   /** VPN interfaces that are up right now. Empty = no VPN connected. */
   vpnUp: string[]
   dns: DnsEntry[]
+  /** How the name was resolved; absent for an IP. */
+  resolution?: Resolution
+  /** The system proxy browsers follow, when one is set. */
+  proxy: SystemProxy | null
 }
 
 /** Summary row: title and subtitle. */
@@ -286,6 +302,15 @@ export function dnsWay(d: DnsEntry): { text: string; mark: string } {
 export function reportText(report: Report): string {
   const { title, subtitle } = summarize(report)
   const lines = [title, subtitle]
+  if (report.proxy) {
+    lines.push(`System proxy: ${report.proxy.server ?? report.proxy.pac} (browsers that follow it go through the proxy)`)
+  }
+  const answeredBy = report.resolution?.answeredBy
+  if (answeredBy) {
+    lines.push(
+      `Name: the system resolver gave nothing (${report.resolution?.systemError}); ${answeredBy.configuredOn ?? 'DNS'} ${answeredBy.server.address} answered ${answeredBy.name}.`
+    )
+  }
   if (report.dns.length > 0) {
     lines.push('', report.target.isAddress ? 'DNS servers (not used for an IP):' : 'Step 1 · DNS servers, in the order the system asks them:')
     report.dns.forEach((d, k) => {

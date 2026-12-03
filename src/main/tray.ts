@@ -11,11 +11,13 @@ import {
 
 /**
  * System tray icon. On Windows, the icon reflects the current virtual
- * desktop number (1..10, `+` for 11+). The icons are the bedware plate
- * (brand design system, bedware-design `npm run icons:apps`): a yellow plate
- * with cut corners and a bottom edge, the runwa mark or the desktop number
- * on it. Coloured, not a macOS template, so one set serves light and dark
- * menu bars and taskbars.
+ * desktop number (1..10, `+` for 11+). The icons are the bedware plate: a
+ * yellow plate with cut corners and a bottom edge, the runwa mark or the
+ * desktop number on it. Coloured, not a macOS template, so one set serves
+ * light and dark menu bars and taskbars. The Windows .ico set comes from
+ * `npm run tray-icons` (scripts/tray-icons.mjs: the plate fills the icon, the
+ * number in the bedware heading font); the macOS PNGs from bedware-design
+ * `npm run icons:apps`.
  *
  * Desktop detection: event-driven, no polling. The keyboard-remap module's
  * `switch_to_workspace` / `move_to_workspace` rule actions push the new
