@@ -1,3 +1,4 @@
+import { app, powerMonitor } from 'electron'
 import { createRequire } from 'module'
 
 /**
@@ -256,6 +257,7 @@ class UiohookBridge {
   private started = false
   private onKeyDown: ((e: UiohookKeyboardEvent) => void) | null = null
   private onKeyUp: ((e: UiohookKeyboardEvent) => void) | null = null
+  private sessionWatchInstalled = false
 
   registerHoldToTalk(
     binding: KeyBinding,
@@ -398,6 +400,7 @@ class UiohookBridge {
       mod.uIOhook.on('keyup', this.onKeyUp)
       mod.uIOhook.start()
       this.started = true
+      this.watchSessionChanges()
     } catch (err) {
       console.warn('[uiohook-bridge] failed to start uIOhook:', err)
       // Tear down whatever did attach so we don't leak a half-started state.
@@ -410,6 +413,54 @@ class UiohookBridge {
       this.onKeyDown = null
       this.onKeyUp = null
     }
+  }
+
+  /**
+   * Windows: re-read the modifier state after the session comes back.
+   *
+   * libuiohook keeps its own modifier mask and changes it only on the key
+   * events its hook sees. Keys pressed while Windows switches to the secure
+   * desktop lose their release: after Win+L the Win key-up happens on the
+   * lock screen, after Ctrl+Alt+Del the Ctrl and Alt key-ups do. The mask
+   * then says the key is still held, so every later keystroke arrives with
+   * `metaKey` (or `ctrlKey` / `altKey`) set: hotstrings treat each one as a
+   * shortcut and never match, and chord bindings stop matching too.
+   * libuiohook re-reads the real state (GetAsyncKeyState) only when it starts,
+   * or when UIPI blocks it from the foreground window, which never happens
+   * while Runwa runs elevated. So the hook is restarted on unlock and on
+   * resume. macOS reads the flags from each event and needs none of this.
+   */
+  private watchSessionChanges(): void {
+    if (process.platform !== 'win32' || this.sessionWatchInstalled) return
+    this.sessionWatchInstalled = true
+    const install = (): void => {
+      powerMonitor.on('unlock-screen', () => this.restartHook('unlock-screen'))
+      powerMonitor.on('resume', () => this.restartHook('resume'))
+    }
+    if (app.isReady()) install()
+    else void app.whenReady().then(install)
+  }
+
+  /** Stop and start uIOhook so libuiohook re-reads the modifier state. A
+   *  chord held across a lock can't still be held, so it is released first. */
+  private restartHook(reason: string): void {
+    if (!this.started) return
+    const mod = tryLoadUiohook()
+    if (!mod) return
+    for (const entry of this.bindings) {
+      entry.mainKeyDown = false
+      if (entry.pressed) {
+        entry.pressed = false
+        try {
+          entry.onRelease()
+        } catch (err) {
+          console.warn('[uiohook-bridge] onRelease threw:', err)
+        }
+      }
+    }
+    this.stop()
+    this.ensureStarted(mod)
+    console.log(`[uiohook-bridge] hook restarted after ${reason} - modifier state re-read`)
   }
 
   /** Keep `mainKeyDown` in sync with physical state. */
