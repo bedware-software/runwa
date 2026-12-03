@@ -1,21 +1,22 @@
-// Windows tray icons: the bedware plate with the desktop number or the runwa mark.
+// Tray and menu-bar icons: the bedware plate with the desktop number or the runwa mark.
 //
-//   npm run tray-icons                    writes resources/tray-icons/plate/*.ico
-//   npm run tray-icons -- --preview <png> also writes a before / after sheet
+//   npm run tray-icons                    writes resources/tray-icons/plate/*.ico, *.png, *@2x.png
+//   npm run tray-icons -- --preview <png> also writes before / after sheets
+//                                         (<png> for Windows, <png>-mac.png for macOS)
 //
 // The plate (cuts top-left and bottom-right, darker bottom edge) is the family
 // mark shared with Starshoy, decision "C + II" in bedware-design DECISIONS.md.
-// bedware-design `npm run icons:apps` draws it in an 8×8 grid with a 3×5 pixel
-// font; in the Windows tray that left the plate short of the icon box and the
-// number small and robotic. Here the plate fills the whole square, and the
-// number is the largest that fits, in JetBrains Mono ExtraBold — the bedware
-// heading font, from @bedware/ui. The macOS menu-bar PNGs (<name>.png,
-// <name>@2x.png) still come from bedware-design and are not touched.
+// bedware-design `npm run icons:apps` draws it in an 8×8 (9×9 on macOS) grid
+// with a 3×5 pixel font; in the tray and the menu bar that left the plate
+// short of the icon box and the number small and robotic. Here the plate
+// fills the whole square, and the number is the largest that fits, in
+// JetBrains Mono ExtraBold — the bedware heading font, from @bedware/ui.
 //
-// Each size is drawn on its own pixel grid (16, 20, 24, 32, 40, 48: tray at
-// 100–300 %), so the shell picks the bitmap for the display scale instead of
-// shrinking a bigger one. Drawn in headless Chromium (Playwright, as
-// `npm run screenshots` does): no window on the screen.
+// Each size is drawn on its own pixel grid — Windows .ico 16, 20, 24, 32, 40,
+// 48 (tray at 100–300 %), macOS 18 and 36 (18 pt menu bar, Retina @2x) — so
+// the system picks the bitmap for the display scale instead of shrinking a
+// bigger one. Drawn in headless Chromium (Playwright, as `npm run screenshots`
+// does): no window on the screen.
 import { execFileSync } from 'node:child_process'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -25,7 +26,8 @@ import { chromium } from 'playwright'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const outDir = join(root, 'resources', 'tray-icons', 'plate')
-const SIZES = [16, 20, 24, 32, 40, 48]
+const SIZES = [16, 20, 24, 32, 40, 48] // Windows .ico
+const MAC_SIZES = [18, 36] // macOS menu bar: 18 pt, <name>.png and <name>@2x.png
 const STATES = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '+', 'mark']
 // @bedware/ui tokens: yellow, yellow-plate (edge, dark theme), on-yellow.
 const COLORS = { plate: '#ffde5d', edge: '#b7974e', ink: '#000000' }
@@ -141,70 +143,88 @@ try {
   await page.evaluate(`window.drawIcon = ${drawIcon.toString()}`)
   await page.evaluate(() => document.fonts.load('800 20px JBM'))
 
-  const pngs = await page.evaluate(
-    ({ STATES, SIZES, C }) =>
-      Object.fromEntries(STATES.map((s) => [s, SIZES.map((n) => window.drawIcon(s, n, C).toDataURL('image/png'))])),
-    { STATES, SIZES, C: COLORS }
-  )
+  const draw = (sizes) =>
+    page.evaluate(
+      ({ STATES, sizes, C }) =>
+        Object.fromEntries(
+          STATES.map((s) => [s, Object.fromEntries(sizes.map((n) => [n, window.drawIcon(s, n, C).toDataURL('image/png')]))])
+        ),
+      { STATES, sizes, C: COLORS }
+    )
+  const win = await draw(SIZES)
+  const mac = await draw(MAC_SIZES)
+  const bytes = (url) => Buffer.from(url.split(',')[1], 'base64')
+  const dataUrl = (buf) => 'data:image/png;base64,' + buf.toString('base64')
 
   // The committed set (HEAD), for the preview's "before" column.
-  const committed = (s) =>
-    execFileSync('git', ['show', `HEAD:resources/tray-icons/plate/${s}.ico`], { cwd: root, maxBuffer: 1 << 24 })
-  const before = previewPath ? Object.fromEntries(STATES.map((s) => [s, icoEntries(committed(s))])) : null
+  const committed = (file) =>
+    execFileSync('git', ['show', `HEAD:resources/tray-icons/plate/${file}`], { cwd: root, maxBuffer: 1 << 24 })
+  const before = previewPath
+    ? {
+        win: Object.fromEntries(STATES.map((s) => [s, icoEntries(committed(`${s}.ico`))])),
+        mac: Object.fromEntries(
+          STATES.map((s) => [s, { 18: dataUrl(committed(`${s}.png`)), 36: dataUrl(committed(`${s}@2x.png`)) }])
+        )
+      }
+    : null
 
   for (const s of STATES) {
-    const images = SIZES.map((size, i) => ({ size, data: Buffer.from(pngs[s][i].split(',')[1], 'base64') }))
-    writeFileSync(join(outDir, `${s}.ico`), ico(images))
+    writeFileSync(join(outDir, `${s}.ico`), ico(SIZES.map((size) => ({ size, data: bytes(win[s][size]) }))))
+    writeFileSync(join(outDir, `${s}.png`), bytes(mac[s][18]))
+    writeFileSync(join(outDir, `${s}@2x.png`), bytes(mac[s][36]))
   }
-  console.log(`tray icons: ${STATES.length} × [${SIZES.join(', ')}] → resources/tray-icons/plate/*.ico`)
+  console.log(
+    `tray icons: ${STATES.length} states → resources/tray-icons/plate/*.ico [${SIZES.join(', ')}], *.png [18], *@2x.png [36]`
+  )
 
   if (previewPath) {
-    await page.evaluate(
-      async ({ before, after, SIZES, sheetStates }) => {
-        const zoom = { 16: 6, 20: 5, 24: 4, 32: 3 }
-        const load = (src) => new Promise((ok) => { const i = new Image(); i.onload = () => ok(i); i.src = src })
-        const panels = [['тёмная панель', '#202020', '#ddd'], ['светлая панель', '#eeeeee', '#333']]
-        const html = []
-        for (const [name, bg, fg] of panels) {
-          html.push(`<div style="background:${bg};color:${fg};padding:16px 20px;display:inline-block;vertical-align:top">`)
-          html.push(`<div style="font-size:15px;margin-bottom:10px">${name}: 16 · 20 · 24 · 32 px, увеличено; справа — 1:1</div>`)
-          for (const s of sheetStates) {
-            html.push('<div style="display:flex;align-items:center;gap:14px;margin:8px 0">')
-            for (const [label, set] of [['было', before], ['стало', after]]) {
-              html.push(`<span style="width:44px;text-align:right">${label}</span>`)
-              for (const n of Object.keys(zoom).map(Number)) {
-                html.push(`<span style="outline:1px dashed ${fg}55;line-height:0" data-src="${set[s][n]}" data-z="${zoom[n]}" data-n="${n}"></span>`)
+    const sheets = [
+      { path: previewPath, title: 'трей Windows', zoom: { 16: 6, 20: 5, 24: 4, 32: 3 }, real: [16, 24, 32], before: before.win, after: win },
+      { path: previewPath.replace(/\.png$/i, '') + '-mac.png', title: 'строка меню macOS', zoom: { 18: 5, 36: 3 }, real: [18, 36], before: before.mac, after: mac }
+    ]
+    for (const sheet of sheets) {
+      await page.evaluate(
+        async ({ title, zoom, real, before, after, sheetStates }) => {
+          const load = (src) => new Promise((ok) => { const i = new Image(); i.onload = () => ok(i); i.src = src })
+          const panels = [['тёмная', '#202020', '#ddd'], ['светлая', '#eeeeee', '#333']]
+          const sizes = Object.keys(zoom).map(Number)
+          const html = []
+          for (const [name, bg, fg] of panels) {
+            html.push(`<div style="background:${bg};color:${fg};padding:16px 20px;display:inline-block;vertical-align:top">`)
+            html.push(`<div style="font-size:15px;margin-bottom:10px">${title}, ${name}: ${sizes.join(' · ')} px, увеличено; справа — 1:1</div>`)
+            for (const s of sheetStates) {
+              html.push('<div style="display:flex;align-items:center;gap:14px;margin:8px 0">')
+              for (const [label, set] of [['было', before], ['стало', after]]) {
+                html.push(`<span style="width:44px;text-align:right">${label}</span>`)
+                for (const n of sizes) {
+                  html.push(`<span style="outline:1px dashed ${fg}55;line-height:0" data-src="${set[s][n]}" data-z="${zoom[n]}" data-n="${n}"></span>`)
+                }
+                html.push('<span style="display:flex;gap:6px;align-items:center;margin-right:16px">')
+                for (const n of real) html.push(`<span style="line-height:0" data-src="${set[s][n]}" data-z="1" data-n="${n}"></span>`)
+                html.push('</span>')
               }
-              html.push('<span style="display:flex;gap:6px;align-items:center;margin-right:16px">')
-              for (const n of [16, 24, 32]) html.push(`<span style="line-height:0" data-src="${set[s][n]}" data-z="1" data-n="${n}"></span>`)
-              html.push('</span>')
+              html.push('</div>')
             }
             html.push('</div>')
           }
-          html.push('</div>')
-        }
-        document.body.innerHTML = `<div id="sheet" style="display:inline-block;background:#000">${html.join('')}</div>`
-        for (const el of document.querySelectorAll('[data-src]')) {
-          const img = await load(el.dataset.src)
-          const n = +el.dataset.n, z = +el.dataset.z
-          const cv = document.createElement('canvas')
-          cv.width = cv.height = n * z
-          const g = cv.getContext('2d')
-          g.imageSmoothingEnabled = false
-          g.drawImage(img, 0, 0, n * z, n * z)
-          el.appendChild(cv)
-        }
-      },
-      {
-        before,
-        after: Object.fromEntries(STATES.map((s) => [s, Object.fromEntries(SIZES.map((n, i) => [n, pngs[s][i]]))])),
-        SIZES,
-        sheetStates: ['1', '4', '8', '10', '+', 'mark']
-      }
-    )
-    await page.setViewportSize({ width: 3000, height: 2000 })
-    await page.locator('#sheet').screenshot({ path: previewPath })
-    console.log(`preview → ${previewPath}`)
+          document.body.innerHTML = `<div id="sheet" style="display:inline-block;background:#000">${html.join('')}</div>`
+          for (const el of document.querySelectorAll('[data-src]')) {
+            const img = await load(el.dataset.src)
+            const n = +el.dataset.n, z = +el.dataset.z
+            const cv = document.createElement('canvas')
+            cv.width = cv.height = n * z
+            const g = cv.getContext('2d')
+            g.imageSmoothingEnabled = false
+            g.drawImage(img, 0, 0, n * z, n * z)
+            el.appendChild(cv)
+          }
+        },
+        { ...sheet, sheetStates: ['1', '4', '8', '10', '+', 'mark'] }
+      )
+      await page.setViewportSize({ width: 3000, height: 2000 })
+      await page.locator('#sheet').screenshot({ path: sheet.path })
+      console.log(`preview → ${sheet.path}`)
+    }
   }
 } finally {
   await browser.close()
