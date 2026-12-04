@@ -19,7 +19,7 @@ const MANIFEST: ModuleManifest = {
   icon: 'gamepad-2',
   kind: 'service',
   description:
-    'Choose what the three buttons of a HanLinYue Free3 remote send on a click, a double click and a hold, and write it to the remote over a USB cable.',
+    'Choose what the three buttons of a HanLinYue Free3 remote control send on a click, a double click and a hold, and write it to the device over a USB cable.',
   defaultEnabled: false,
   supportsDirectLaunch: false,
   // Free3RemoteSection renders both values; declaring them here keeps
@@ -34,7 +34,7 @@ const MANIFEST: ModuleManifest = {
     {
       type: 'text',
       key: FREE3_WRITTEN_KEY,
-      label: 'Layout in the remote',
+      label: 'Layout in the device',
       defaultValue: '{}'
     }
   ]

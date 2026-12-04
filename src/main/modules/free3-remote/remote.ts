@@ -38,7 +38,7 @@ export async function free3Write(): Promise<Free3WriteResult> {
   }
 
   const found = await free3Send(settings)
-  if (!found) throw new Error('The remote is not connected. Plug it in with a USB cable.')
+  if (!found) throw new Error('The device is not connected. Plug it in with a USB cable.')
 
   settingsStore.patchModuleConfig(FREE3_ID, { [FREE3_WRITTEN_KEY]: serializeFree3Layout(layout) })
   return { written: settings.length, ...found }

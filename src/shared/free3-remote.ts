@@ -106,26 +106,42 @@ interface Free3Key {
   name: string
 }
 
-/** Modifiers in the order an accelerator lists them. */
+/**
+ * Modifiers in the order an accelerator lists them. A plain name is the left
+ * key, an R in front the right one. To the firmware a modifier is a key like
+ * any other (its key table maps the code to HID usage E0–E7), so it can also
+ * be sent on its own.
+ */
 const MODIFIERS: Free3Key[] = [
   { label: 'Ctrl', vk: 0xa2, name: 'ControlLeft' },
+  { label: 'RCtrl', vk: 0xa3, name: 'ControlRight' },
   { label: 'Alt', vk: 0xa4, name: 'AltLeft' },
+  { label: 'RAlt', vk: 0xa5, name: 'AltRight' },
   { label: 'Shift', vk: 0xa0, name: 'ShiftLeft' },
-  { label: 'Super', vk: 0x5b, name: 'MetaLeft' }
+  { label: 'RShift', vk: 0xa1, name: 'ShiftRight' },
+  { label: 'Super', vk: 0x5b, name: 'MetaLeft' },
+  { label: 'RSuper', vk: 0x5c, name: 'MetaRight' }
 ]
 
-const MODIFIER_ALIASES: Record<string, string> = {
-  ctrl: 'Ctrl',
-  control: 'Ctrl',
-  alt: 'Alt',
-  option: 'Alt',
-  shift: 'Shift',
-  super: 'Super',
-  win: 'Super',
-  cmd: 'Super',
-  command: 'Super',
-  meta: 'Super'
+/** Spellings of each left modifier; `l` / `left` and `r` / `right` go in front. */
+const MODIFIER_NAMES: Record<string, string[]> = {
+  Ctrl: ['ctrl', 'control'],
+  Alt: ['alt', 'option'],
+  Shift: ['shift'],
+  Super: ['super', 'win', 'cmd', 'command', 'meta']
 }
+
+/** Lower-case spelling -> modifier label: `ctrl`, `lctrl`, `rightcontrol`, … */
+const MODIFIER_ALIASES: Record<string, string> = {}
+for (const [label, names] of Object.entries(MODIFIER_NAMES)) {
+  for (const name of names) {
+    for (const left of ['', 'l', 'left']) MODIFIER_ALIASES[left + name] = label
+    for (const right of ['r', 'right']) MODIFIER_ALIASES[right + name] = `R${label}`
+  }
+}
+
+/** The firmware holds at most this many keys down at once, modifiers included. */
+const MAX_KEYS_DOWN = 5
 
 /** Main keys by lower-case accelerator name (aliases included). */
 const KEYS: Record<string, Free3Key> = {}
@@ -164,15 +180,16 @@ export type Free3ComboParse =
       ok: true
       /** Canonical accelerator, e.g. `Ctrl+Alt+F13`; '' for an empty input. */
       combo: string
-      /** Keys in press order: modifiers first, then the key. Empty for ''. */
+      /** Keys in press order: modifiers first, then the key, if any. Empty for ''. */
       keys: Free3Key[]
     }
   | { ok: false; error: string }
 
 /**
  * Read a key combination typed as an accelerator: `F13`, `Ctrl+Alt+F9`,
- * `shift+pagedown`. Case and spaces do not matter. Typing is the point —
- * F13–F24 cannot be pressed on a keyboard to record them.
+ * `shift+pagedown`, or modifiers alone: `RCtrl`, `Ctrl+Shift`. Case and
+ * spaces do not matter. Typing is the point — F13–F24 cannot be pressed on a
+ * keyboard to record them.
  */
 export function parseFree3Combo(text: string): Free3ComboParse {
   const tokens = text
@@ -195,9 +212,12 @@ export function parseFree3Combo(text: string): Free3ComboParse {
     if (main) return { ok: false, error: 'Only one key besides Ctrl, Alt, Shift and Super' }
     main = key
   }
-  if (!main) return { ok: false, error: 'Add a key after the modifiers, for example Ctrl+F13' }
 
-  const keys = [...MODIFIERS.filter((m) => modifiers.has(m.label)), main]
+  const keys = MODIFIERS.filter((m) => modifiers.has(m.label))
+  if (main) keys.push(main)
+  if (keys.length > MAX_KEYS_DOWN) {
+    return { ok: false, error: `At most ${MAX_KEYS_DOWN} keys in one combination` }
+  }
   return { ok: true, combo: keys.map((k) => k.label).join('+'), keys }
 }
 

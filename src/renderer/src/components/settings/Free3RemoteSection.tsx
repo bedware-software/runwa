@@ -40,7 +40,7 @@ function isPending(gesture: Free3Gesture, combo: string, writtenCombo: string): 
 /**
  * Layout table for the Free3 Remote module: one key combination for each
  * button and gesture. The layout lives in the module config; "Write to
- * remote" sends it over the USB cable. The remote cannot be read back, so
+ * device" sends it over the USB cable. The remote cannot be read back, so
  * the module also keeps the layout it wrote last and shows what differs.
  */
 export function Free3RemoteSection() {
@@ -103,13 +103,13 @@ export function Free3RemoteSection() {
     <div className="flex flex-col gap-2">
       <SectionTitle
         flush
-        title="Remote"
-        description="The layout is written over a USB cable and then used over Bluetooth. While the cable is in, the buttons do not follow the layout: the remote sends Ctrl+C, Ctrl+V and Ctrl+X."
+        title="Device"
+        description="The layout is written over a USB cable and then used over Bluetooth. While the cable is in, the buttons do not follow the layout: the device sends Ctrl+C, Ctrl+V and Ctrl+X. The device cannot report its layout, so the table below shows what this computer wrote last, not what another computer may have written since."
         side={
           <Button data-vim-item="free3:refresh"
             variant="ghost"
             onClick={() => void refresh()}
-            title="Look for the remote again"
+            title="Look for the device again"
             icon={<RefreshCw size={12} />}
           >
             Refresh
@@ -119,10 +119,10 @@ export function Free3RemoteSection() {
       <Panel>
         {locked ? (
           <PanelRow className="py-5 text-xs text-muted-foreground">
-            Switch the module on to look for the remote.
+            Switch the module on to look for the device.
           </PanelRow>
         ) : status === null ? (
-          <PanelRow className="py-5 text-xs text-muted-foreground">Looking for the remote…</PanelRow>
+          <PanelRow className="py-5 text-xs text-muted-foreground">Looking for the device…</PanelRow>
         ) : status.error ? (
           <Notice
             flush
@@ -138,7 +138,7 @@ export function Free3RemoteSection() {
           />
         ) : (
           <PanelRow className="py-5 text-xs text-muted-foreground">
-            Not connected. Plug the remote in with a USB cable to write the layout.
+            Not connected. Plug the device in with a USB cable to write the layout.
           </PanelRow>
         )}
       </Panel>
@@ -151,9 +151,11 @@ export function Free3RemoteSection() {
           <>
             Type a key or a combination: <span className="text-foreground">F13</span>,{' '}
             <span className="text-foreground">Ctrl+Alt+F9</span>,{' '}
-            <span className="text-foreground">Shift+PageDown</span>. F13–F24 are a good
-            choice — no keyboard has them, so only the remote can trigger what you bind to
-            them. A button with a double click waits 0.3 s before sending its click; one
+            <span className="text-foreground">Shift+PageDown</span>. Ctrl, Alt, Shift and
+            Super are the left keys; put an R in front for the right one, and a modifier
+            can stand alone: <span className="text-foreground">RCtrl</span>. F13–F24 are a
+            good choice — no keyboard has them, so only the device can trigger what you
+            bind to them. A button with a double click waits 0.3 s before sending its click; one
             with only a hold sends its click on release; one with neither sends it at
             once. Leave Double click or Hold empty to switch that gesture off. An empty
             Click is not written: the button keeps the click it has.
@@ -164,10 +166,10 @@ export function Free3RemoteSection() {
             variant="primary"
             disabled={writing}
             onClick={() => void write()}
-            title="Send the layout to the remote over the USB cable"
+            title="Send the layout to the device over the USB cable"
             icon={<Upload size={12} />}
           >
-            {writing ? 'Writing…' : pending > 0 ? `Write to remote (${pending} new)` : 'Write to remote'}
+            {writing ? 'Writing…' : pending > 0 ? `Write to device (${pending} new)` : 'Write to device'}
           </Button>
         }
       />
@@ -178,7 +180,7 @@ export function Free3RemoteSection() {
       )}
       {writeResult && !writeError && (
         <Notice tone="neutral" role="status">
-          The layout is in the remote. Unplug the cable to use it over Bluetooth.
+          The layout is in the device. Unplug the cable to use it over Bluetooth.
         </Notice>
       )}
       {FREE3_BUTTONS.map((button) => (
@@ -237,7 +239,7 @@ function GestureRow({ button, gesture, combo, writtenCombo, onSave }: GestureRow
   const description = error
     ? <span className="text-destructive">{error}</span>
     : isPending(gesture, combo, writtenCombo)
-      ? `${GESTURE_HINTS[gesture]} Not written to the remote yet.`
+      ? `${GESTURE_HINTS[gesture]} Not written to the device yet.`
       : GESTURE_HINTS[gesture]
 
   return (

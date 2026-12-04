@@ -139,7 +139,7 @@ class Link {
       if (firmware !== null) return firmware
     }
     throw new Error(
-      'The remote is plugged in but does not answer. Unplug the cable and plug it back in.'
+      'The device is plugged in but does not answer. Unplug the cable and plug it back in.'
     )
   }
 }
@@ -205,7 +205,7 @@ export function free3Send(settings: readonly Free3Setting[]): Promise<Free3Port 
       }
       if ((await link.askFirmware()) === null) {
         throw new Error(
-          'The remote stopped answering while the layout was being written. Unplug the cable, plug it back in and write again.'
+          'The device stopped answering while the layout was being written. Unplug the cable, plug it back in and write again.'
         )
       }
       return info
