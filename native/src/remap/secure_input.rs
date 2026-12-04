@@ -16,9 +16,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use core_foundation::base::TCFType;
 use core_foundation::string::CFString;
-use core_foundation_sys::base::CFRelease;
+use core_foundation_sys::array::{CFArrayGetCount, CFArrayGetValueAtIndex, CFArrayRef};
+use core_foundation_sys::base::{CFRelease, CFTypeRef};
 use core_foundation_sys::dictionary::{CFDictionaryGetValue, CFDictionaryRef};
 use core_foundation_sys::number::{kCFNumberSInt64Type, CFNumberGetValue, CFNumberRef};
+use core_foundation_sys::number::{CFBooleanGetValue, CFBooleanRef};
+use core_foundation_sys::string::CFStringRef;
 use napi::threadsafe_function::ThreadsafeFunctionCallMode;
 use once_cell::sync::Lazy;
 use parking_lot::Mutex;
@@ -34,46 +37,75 @@ pub const HOLDER_UNKNOWN: u32 = u32::MAX;
 static ON: AtomicBool = AtomicBool::new(false);
 static CALLBACK: Lazy<Mutex<Option<SecureInputFn>>> = Lazy::new(|| Mutex::new(None));
 
-#[link(name = "CoreGraphics", kind = "framework")]
+#[link(name = "IOKit", kind = "framework")]
 extern "C" {
-    fn CGSessionCopyCurrentDictionary() -> CFDictionaryRef;
+    fn IORegistryGetRootEntry(main_port: u32) -> u32;
+    fn IORegistryEntryCreateCFProperty(
+        entry: u32,
+        key: CFStringRef,
+        allocator: CFTypeRef,
+        options: u32,
+    ) -> CFTypeRef;
+    fn IOObjectRelease(object: u32) -> i32;
 }
-
 /// Register (or replace) the JS subscriber.
 pub fn set_callback(cb: SecureInputFn) {
     *CALLBACK.lock() = Some(cb);
 }
 
 /// Pid of the process holding secure input, or `0` when nobody does. Read
-/// from the window server's session dictionary (`kCGSSessionSecureInputPID`,
-/// the same value `ioreg -l | grep SecureInput` shows).
+/// from the console user's entry in the I/O Registry (`IOConsoleUsers`, what
+/// `ioreg -l | grep SecureInput` shows). Not from
+/// `CGSessionCopyCurrentDictionary`: on 2026-12-04 that named whichever app
+/// was in front (Claude, Telegram, Finder) while loginwindow held it.
 pub fn holder_pid() -> u32 {
-    // The dictionary can keep the last holder after secure input is off.
     if !super::macos::secure_input_enabled() {
         return 0;
     }
     unsafe {
-        let dict = CGSessionCopyCurrentDictionary();
-        if dict.is_null() {
+        let root = IORegistryGetRootEntry(0);
+        if root == 0 {
             return 0;
         }
-        let key = CFString::from_static_string("kCGSSessionSecureInputPID");
-        let value = CFDictionaryGetValue(dict, key.as_concrete_TypeRef() as *const _);
-        let mut pid: i64 = 0;
-        if !value.is_null() {
-            CFNumberGetValue(
-                value as CFNumberRef,
-                kCFNumberSInt64Type,
-                &mut pid as *mut i64 as *mut _,
-            );
+        let key = CFString::from_static_string("IOConsoleUsers");
+        let users =
+            IORegistryEntryCreateCFProperty(root, key.as_concrete_TypeRef(), std::ptr::null(), 0);
+        IOObjectRelease(root);
+        if users.is_null() {
+            return 0;
         }
-        CFRelease(dict as *const _);
-        if pid > 0 {
-            pid as u32
-        } else {
-            0
-        }
+        let pid = console_secure_input_pid(users as CFArrayRef);
+        CFRelease(users);
+        pid
     }
+}
+
+/// The secure-input pid of the session on the console, `0` if none.
+unsafe fn console_secure_input_pid(users: CFArrayRef) -> u32 {
+    let on_console = CFString::from_static_string("kCGSSessionOnConsoleKey");
+    let pid_key = CFString::from_static_string("kCGSSessionSecureInputPID");
+    for i in 0..CFArrayGetCount(users) {
+        let user = CFArrayGetValueAtIndex(users, i) as CFDictionaryRef;
+        if user.is_null() {
+            continue;
+        }
+        let console = CFDictionaryGetValue(user, on_console.as_concrete_TypeRef() as *const _);
+        if console.is_null() || CFBooleanGetValue(console as CFBooleanRef) == false {
+            continue;
+        }
+        let value = CFDictionaryGetValue(user, pid_key.as_concrete_TypeRef() as *const _);
+        if value.is_null() {
+            return 0;
+        }
+        let mut pid: i64 = 0;
+        CFNumberGetValue(
+            value as CFNumberRef,
+            kCFNumberSInt64Type,
+            &mut pid as *mut i64 as *mut _,
+        );
+        return if pid > 0 { pid as u32 } else { 0 };
+    }
+    0
 }
 
 /// Feed the current flag from the hook thread. Only a change does work: it

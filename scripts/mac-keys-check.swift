@@ -12,6 +12,7 @@
 import Carbon
 import CoreGraphics
 import Foundation
+import IOKit
 
 guard CommandLine.arguments.count == 2, let pid = pid_t(CommandLine.arguments[1]) else {
   FileHandle.standardError.write("usage: mac-keys-check.swift <pid>\n".data(using: .utf8)!)
@@ -29,16 +30,22 @@ for t in keyboardTaps {
   print("tap: enabled=\(t.enabled) location=\(t.tapPoint.rawValue) mask=0x\(String(t.eventsOfInterest, radix: 16))")
 }
 
+// The holder as the I/O Registry has it (what `ioreg` shows). The window
+// server's session dictionary names whichever app is in front instead.
 var holder = "none"
-if let session = CGSessionCopyCurrentDictionary() as? [String: Any],
-  let p = session["kCGSSessionSecureInputPID"] as? Int
+let root = IORegistryGetRootEntry(kIOMainPortDefault)
+if let users = IORegistryEntryCreateCFProperty(root, "IOConsoleUsers" as CFString, nil, 0)?
+  .takeRetainedValue() as? [[String: Any]],
+  let me = users.first(where: { ($0["kCGSSessionOnConsoleKey"] as? Bool) == true }),
+  let p = me["kCGSSessionSecureInputPID"] as? Int
 {
   var buf = [CChar](repeating: 0, count: 4096)
   proc_pidpath(Int32(p), &buf, UInt32(buf.count))
   holder = "pid \(p) \(String(cString: buf))"
 }
+IOObjectRelease(root)
 let secure = IsSecureEventInputEnabled()
-print("secure input: \(secure ? "ON, last turned on by \(holder)" : "off")")
+print("secure input: \(secure ? "ON, held by \(holder)" : "off")")
 
 if !keyboardTaps.contains(where: { $0.enabled }) {
   print("FAIL: Runwa (pid \(pid)) has no enabled keyboard tap")

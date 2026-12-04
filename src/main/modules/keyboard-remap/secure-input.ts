@@ -9,10 +9,9 @@ import { getSecureInputHolder, setSecureInputCallback } from './native'
  * While any app holds secure input, macOS keeps every key press from event
  * taps: the CapsLock layer, desktop switching and every other remap rule go
  * dead, and from the outside Runwa simply looks broken. Password fields turn
- * it on for a moment, which is fine; the trouble is when it stays on. macOS
- * counts enables system-wide and names only the app that enabled it last, so
- * the named app is a lead, not proof — locking and unlocking the screen is
- * the reset that works. The hook reports each flip; a note appears once it
+ * it on for a moment, which is fine; the trouble is when it stays on (on
+ * 2026-12-04 loginwindow kept it until a reboot). The holder comes from the
+ * I/O Registry, as `ioreg` shows it. The hook reports each flip; a note appears once it
  * has lasted past a password-field moment, and goes when it clears.
  */
 
@@ -56,7 +55,7 @@ function onChange(pid: number): void {
   void holderName(pid).then((name) => {
     if (gen !== generation) return
     console.warn(
-      `[keyboard-remap] secure input on, last turned on by ${name} (pid ${pid}) — macOS keeps key presses from Runwa until it is off`
+      `[keyboard-remap] secure input on, held by ${name} (pid ${pid}) — macOS keeps key presses from Runwa until it is off`
     )
     pending = setTimeout(() => {
       pending = null
@@ -66,7 +65,10 @@ function onChange(pid: number): void {
         source: SOURCE,
         tone: 'error',
         title: 'Runwa keys are paused',
-        message: `macOS secure input is on (last turned on by ${name}). Lock and unlock the screen, or quit ${name}.`
+        message:
+          name === 'loginwindow'
+            ? 'macOS secure input is stuck in loginwindow. Lock and unlock the screen; if that does not help, log out or reboot.'
+            : `macOS secure input is on, held by ${name}. Quit ${name}, or lock and unlock the screen.`
       })
     }, SHOW_AFTER_MS)
   })
