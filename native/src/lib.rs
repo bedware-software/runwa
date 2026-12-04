@@ -237,6 +237,41 @@ pub fn set_desktop_change_callback(
     }
 }
 
+/// Register a JS callback told when macOS secure event input turns on or off
+/// while the keyboard-remap hook runs: the holder's pid when it turns on
+/// (`0xFFFFFFFF` if the window server names none), `0` when it turns off.
+/// While it is on, macOS keeps every key press from the hook, so remapping
+/// and desktop switching stop. No-op off macOS.
+#[napi]
+pub fn set_secure_input_callback(
+    callback: ThreadsafeFunction<u32, Unknown<'static>, u32, Status, false>,
+) -> napi::Result<()> {
+    #[cfg(target_os = "macos")]
+    {
+        remap::secure_input::set_callback(callback);
+        Ok(())
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = callback;
+        Ok(())
+    }
+}
+
+/// Pid of the process holding macOS secure event input right now, or `0`
+/// when nobody does. Always `0` off macOS.
+#[napi]
+pub fn get_secure_input_holder() -> u32 {
+    #[cfg(target_os = "macos")]
+    {
+        remap::secure_input::holder_pid()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        0
+    }
+}
+
 /// Set the 1px border DWM paints around one of our own windows
 /// (`DWMWA_BORDER_COLOR`, Windows 11 22000+; older builds ignore it).
 /// `color` is a COLORREF (0x00BBGGRR), or 0xFFFFFFFE (`DWMWA_COLOR_NONE`) for

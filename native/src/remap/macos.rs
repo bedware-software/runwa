@@ -248,7 +248,7 @@ extern "C" {
     fn IsSecureEventInputEnabled() -> core_foundation_sys::base::Boolean;
 }
 
-fn secure_input_enabled() -> bool {
+pub(super) fn secure_input_enabled() -> bool {
     // ~4ns per call — cheap enough to ask on every event, which beats
     // caching it: macOS offers no notification when the flag flips.
     unsafe { IsSecureEventInputEnabled() != 0 }
@@ -273,6 +273,11 @@ fn tap_callback(
         // state machine returns quickly.
         return CallbackResult::Keep;
     }
+
+    // Tell JS when secure input flips: while it's on, every KeyDown/KeyUp
+    // stays away from us, and the user only sees dead keys. Clicks and
+    // FlagsChanged still arrive, so this notices it without polling.
+    super::secure_input::observe(secure_input_enabled());
 
     // Skip events we injected ourselves.
     let tag = event.get_integer_value_field(EventField::EVENT_SOURCE_USER_DATA);

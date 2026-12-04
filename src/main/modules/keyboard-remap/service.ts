@@ -18,6 +18,7 @@ import { KEYBOARD_REMAP_ID } from '@shared/keyboard-remap'
 import { RULES_TEMPLATE } from './rules-template'
 import { buildRulesView } from './rules-view'
 import { runRemapShellCommand } from './shell'
+import { watchSecureInput } from './secure-input'
 import {
   isAccessibilityTrusted,
   requestAccessibilityPermission
@@ -94,6 +95,7 @@ class KeyboardRemapService {
 
     const rulesYaml = this.loadOrInitRulesFile()
     this.installRules(rulesYaml, 'start')
+    watchSecureInput()
   }
 
   stop(): void {
