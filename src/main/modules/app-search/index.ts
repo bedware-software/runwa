@@ -11,6 +11,7 @@ import { launchApp } from './launcher'
 import { tryFocusRunningInstance } from './focus-running'
 import { getIconDataUrlSync, warmIconCache } from '../../icon-cache'
 import { fuzzyScore } from '../../fuzzy-match'
+import { aliasFor } from './dedupe'
 
 const MANIFEST: ModuleManifest = {
   id: 'app-search',
@@ -143,7 +144,7 @@ function findExactAliasMatch(
 ): AppEntry | undefined {
   if (!normalisedQuery) return undefined
   for (const a of apps) {
-    const alias = aliases[a.id]
+    const alias = aliasFor(a, aliases)
     if (alias && alias === normalisedQuery) return a
   }
   return undefined
@@ -225,7 +226,7 @@ export function createAppSearchModule(): PaletteModule {
       if (trimmed === '') {
         await warmIconCache(apps.map((a) => a.iconPath ?? a.filePath))
         if (signal.aborted) return []
-        return apps.map((a, i) => toItem(a, i / 10000, aliases[a.id]))
+        return apps.map((a, i) => toItem(a, i / 10000, aliasFor(a, aliases)))
       }
 
       // Exact alias match short-circuits when the user opted into
@@ -236,7 +237,7 @@ export function createAppSearchModule(): PaletteModule {
       if (exactAliasEntry && aliasMode === 'launch') {
         await warmIconCache([exactAliasEntry.iconPath ?? exactAliasEntry.filePath])
         if (signal.aborted) return []
-        return [toItem(exactAliasEntry, -1, aliases[exactAliasEntry.id], true)]
+        return [toItem(exactAliasEntry, -1, aliasFor(exactAliasEntry, aliases), true)]
       }
 
       // Ranking pass. `fuzzyScore` is the launcher matcher: it scores where
@@ -248,7 +249,7 @@ export function createAppSearchModule(): PaletteModule {
       // exact one already short-circuited above.
       let matches: Array<{ entry: AppEntry; score: number }> = []
       for (const a of apps) {
-        const alias = aliases[a.id]
+        const alias = aliasFor(a, aliases)
         const byName = fuzzyScore(trimmed, a.name)
         const byAlias = alias ? fuzzyScore(trimmed, alias) : null
         const score =
@@ -266,7 +267,7 @@ export function createAppSearchModule(): PaletteModule {
       // so its looseness can't outrank an exact one.
       if (matches.length === 0) {
         const fuse = new Fuse(
-          apps.map((a) => ({ entry: a, name: a.name, alias: aliases[a.id] ?? '' })),
+          apps.map((a) => ({ entry: a, name: a.name, alias: aliasFor(a, aliases) ?? '' })),
           {
             keys: [
               { name: 'name', weight: 0.7 },
@@ -304,7 +305,7 @@ export function createAppSearchModule(): PaletteModule {
       )
       if (signal.aborted) return []
 
-      return matches.map((r) => toItem(r.entry, r.score, aliases[r.entry.id]))
+      return matches.map((r) => toItem(r.entry, r.score, aliasFor(r.entry, aliases)))
     },
 
     async execute(item) {
