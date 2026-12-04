@@ -97,7 +97,8 @@ class SerialPort:
 
 
 def next_seq():
-    """The firmware drops a command whose S{seq} equals the previous one: cycle 1..9 across runs."""
+    """Digit for the S{seq}[i/n] packet prefix. Firmware V0.14 reads only i and n (the digit must be there and be
+    one character); other versions may compare it with the previous message, so it cycles 1..9 across runs."""
     import os, tempfile
     path = os.path.join(tempfile.gettempdir(), 'free3cfg.seq')
     try:

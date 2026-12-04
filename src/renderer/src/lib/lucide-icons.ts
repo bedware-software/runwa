@@ -15,6 +15,7 @@ import Download from 'lucide-react/icons/download'
 import EyeOff from 'lucide-react/icons/eye-off'
 import FolderOpen from 'lucide-react/icons/folder-open'
 import FolderPen from 'lucide-react/icons/folder-pen'
+import Gamepad2 from 'lucide-react/icons/gamepad-2'
 import Globe from 'lucide-react/icons/globe'
 import GraduationCap from 'lucide-react/icons/graduation-cap'
 import HardDriveDownload from 'lucide-react/icons/hard-drive-download'
@@ -49,6 +50,7 @@ import SunMoon from 'lucide-react/icons/sun-moon'
 import Tag from 'lucide-react/icons/tag'
 import Terminal from 'lucide-react/icons/terminal'
 import Trash2 from 'lucide-react/icons/trash-2'
+import Upload from 'lucide-react/icons/upload'
 import X from 'lucide-react/icons/x'
 import XCircle from 'lucide-react/icons/circle-x'
 import type { LucideIcon } from 'lucide-react'
@@ -62,6 +64,7 @@ const ICONS_BY_HINT = {
   'circle-x': CircleX,
   clock: Clock,
   'folder-open': FolderOpen,
+  'gamepad-2': Gamepad2,
   globe: Globe,
   'graduation-cap': GraduationCap,
   'hard-drive-download': HardDriveDownload,
@@ -141,6 +144,7 @@ export {
   Tag,
   Terminal,
   Trash2,
+  Upload,
   X,
   XCircle
 }

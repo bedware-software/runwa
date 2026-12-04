@@ -1,16 +1,20 @@
 """Free3 remote: print the keys the remote sends when its buttons are pressed, with timing. Windows only.
 
-Listens to raw keyboard input and looks only at events of the remote itself (USB 4C4A:4155 or Bluetooth
-5242:0001), told apart by the device each event comes from. What other keyboards type is not read. Nothing is
+Listens to raw keyboard input and looks only at events of the remote itself (USB 4C4A:4155, Bluetooth
+5242:0001 or 05AC:022C), told apart by the device each event comes from. What other keyboards type is not read. Nothing is
 blocked or changed: the keys still reach the focused window. While a window of an elevated program has the
 focus, Windows may not deliver the events to this (non-elevated) listener.
+
+Over the USB cable the remote does not run its settings: firmware V0.14 sends Ctrl+C, Ctrl+V and Ctrl+X for
+buttons 1, 2 and 3 there ("PC mode"). Settings are what it sends over Bluetooth.
 
 usage: keyprobe.py [seconds=120] [--expect f13,f14,...]
        --expect: stop 3 s after every listed key was seen; the exit code is 1 when some never came
 """
 import ctypes, ctypes.wintypes as wt, re, sys, time
 
-REMOTE = re.compile(r'VID_4C4A&PID_4155|VID&0[0-9A-F]5242_PID&0001', re.I)
+# USB; Bluetooth as a PC keyboard (5242:0001); Bluetooth with the Apple-style identity (05AC:022C)
+REMOTE = re.compile(r'VID_4C4A&PID_4155|VID&[0-9A-F]{2}5242_PID&0001|VID&[0-9A-F]{2}05AC_PID&022C', re.I)
 user32 = ctypes.WinDLL('user32', use_last_error=True)
 kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)
 LRESULT = ctypes.c_ssize_t
@@ -77,7 +81,7 @@ def remotes_present():
     lst = (RAWINPUTDEVICELIST * n.value)()
     got = user32.GetRawInputDeviceList(lst, ctypes.byref(n), ctypes.sizeof(RAWINPUTDEVICELIST))
     found = [device_name(d.hDevice) for d in lst[:max(got, 0)] if d.dwType == RIM_TYPEKEYBOARD]
-    return ['usb' if 'VID_4C4A' in f.upper() else 'bluetooth' for f in found if f]
+    return ['usb' if 'VID_4C4A' in f.upper() else 'bluetooth ' + ('05AC:022C' if '05AC' in f.upper() else '5242:0001') for f in found if f]
 
 
 def main(argv):
@@ -100,7 +104,8 @@ def main(argv):
                 up = k.Flags & 1
                 if not up:
                     seen[name] = seen.get(name, 0) + 1
-                print(f'{now:8.3f}  {"up  " if up else "down"}  {name}', flush=True)
+                via = 'usb' if 'VID_4C4A' in device_name(raw.header.hDevice).upper() else 'bt '
+                print(f'{now:8.3f}  {via}  {"up  " if up else "down"}  {name}', flush=True)
                 if expect and state['done_at'] is None and all(e in seen for e in expect):
                     state['done_at'] = now + 3
         elif msg == WM_TIMER and (now > seconds or (state['done_at'] and now > state['done_at'])):

@@ -49,6 +49,7 @@ import { fullscreenBypassStore } from '../modules/keyboard-remap/fullscreen-bypa
 import { windowIgnoreStore } from '../modules/window-switcher/ignore-store'
 import { qualityFromAnswer } from '../modules/flashcards/srs'
 import { listUlanziProfiles } from '../modules/ulanzi/profiles'
+import { free3Status, free3Write } from '../modules/free3-remote/remote'
 import { notificationsCliInfo } from '../modules/notifications'
 import { checkForUpdatesNow, getUpdateStatus, installUpdateNow } from '../auto-update'
 import { forceKillSelf, logProcessSnapshot } from '../process-utils'
@@ -463,6 +464,16 @@ export function registerIpcHandlers(): void {
   ipcMain.handle('ulanzi:list-profiles', async (event) => {
     assertSenderWindow(event, settingsWindow.getBrowserWindow(), 'Ulanzi profiles')
     return listUlanziProfiles()
+  })
+
+  ipcMain.handle('free3-remote:status', async (event) => {
+    assertSenderWindow(event, settingsWindow.getBrowserWindow(), 'Free3 remote status')
+    return free3Status()
+  })
+
+  ipcMain.handle('free3-remote:write', async (event) => {
+    assertSenderWindow(event, settingsWindow.getBrowserWindow(), 'Free3 remote write')
+    return free3Write()
   })
 
   ipcMain.handle('notifications:cli-info', async (event) => {

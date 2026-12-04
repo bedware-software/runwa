@@ -35,6 +35,7 @@ import type {
   WindowIgnoreRule,
   WindowIgnoreScope
 } from '@shared/types'
+import type { Free3Status, Free3WriteResult } from '@shared/free3-remote'
 
 const api: ElectronAPI = {
   // Environment snapshot (packaged? platform?).
@@ -140,6 +141,8 @@ const api: ElectronAPI = {
 
   ulanziListProfiles: (): Promise<UlanziProfilesView> =>
     ipcRenderer.invoke('ulanzi:list-profiles'),
+  free3RemoteStatus: (): Promise<Free3Status> => ipcRenderer.invoke('free3-remote:status'),
+  free3RemoteWrite: (): Promise<Free3WriteResult> => ipcRenderer.invoke('free3-remote:write'),
   notificationsCliInfo: (): Promise<NotificationsCliInfo> =>
     ipcRenderer.invoke('notifications:cli-info'),
   copyText: (text: string): Promise<void> => ipcRenderer.invoke('clipboard:write-text', text),

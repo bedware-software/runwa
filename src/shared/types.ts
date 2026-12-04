@@ -897,6 +897,12 @@ export interface ElectronAPI {
    * module's per-profile table. Settings-window only.
    */
   ulanziListProfiles: () => Promise<UlanziProfilesView>
+  /**
+   * Free3 Remote module: is the remote on a USB cable and answering, and
+   * write the saved layout to it. Settings-window only.
+   */
+  free3RemoteStatus: () => Promise<import('./free3-remote').Free3Status>
+  free3RemoteWrite: () => Promise<import('./free3-remote').Free3WriteResult>
   notificationsCliInfo: () => Promise<import('./notifications').NotificationsCliInfo>
   /** Put text on the clipboard (Settings' Copy buttons). Settings-window only. */
   copyText: (text: string) => Promise<void>

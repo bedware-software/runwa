@@ -1,0 +1,343 @@
+/**
+ * Free3 Remote — shared between main (talks to the remote) and the Settings
+ * renderer (edits the layout).
+ *
+ * The HanLinYue Free3 is a three-button Bluetooth remote. Each button has
+ * three gestures (click, double click, hold) and the remote stores one key
+ * combination per gesture; it then sends that combination as an ordinary
+ * keyboard, over Bluetooth or USB. Settings are written over the remote's
+ * USB serial port as JSON. Protocol and firmware notes: docs/free3-remote.md.
+ */
+
+export const FREE3_ID = 'free3-remote'
+/** Module config key holding the layout the user edits, as JSON. */
+export const FREE3_LAYOUT_KEY = 'layout'
+/** Module config key holding the layout last written to the remote, as JSON. */
+export const FREE3_WRITTEN_KEY = 'written'
+
+/** USB ids of the remote's composite device (disk + keyboard + serial port). */
+export const FREE3_USB_VENDOR_ID = '4c4a'
+export const FREE3_USB_PRODUCT_ID = '4155'
+
+export const FREE3_BUTTONS = [1, 2, 3] as const
+export type Free3Button = (typeof FREE3_BUTTONS)[number]
+
+/** Gesture names as firmware V0.14 spells them. */
+export const FREE3_GESTURES = ['click', 'double', 'long'] as const
+export type Free3Gesture = (typeof FREE3_GESTURES)[number]
+
+export const FREE3_GESTURE_LABELS: Record<Free3Gesture, string> = {
+  click: 'Click',
+  double: 'Double click',
+  long: 'Hold'
+}
+
+/**
+ * Slider position the layout is for. The remote keeps a separate layout for
+ * each of its three positions; P ("PC") is the one that acts as a plain
+ * keyboard, and the only one whose keyboard can send F13–F24.
+ */
+export const FREE3_POSITION = 'P'
+
+/** One key combination per gesture, as Electron accelerators; '' = not set. */
+export type Free3Layout = Record<Free3Button, Record<Free3Gesture, string>>
+
+export function emptyFree3Layout(): Free3Layout {
+  return {
+    1: { click: '', double: '', long: '' },
+    2: { click: '', double: '', long: '' },
+    3: { click: '', double: '', long: '' }
+  }
+}
+
+function readLayoutValue(raw: unknown): Free3Layout {
+  const layout = emptyFree3Layout()
+  if (typeof raw !== 'string' || raw.trim() === '') return layout
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(raw)
+  } catch {
+    return layout
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return layout
+  for (const button of FREE3_BUTTONS) {
+    const row = (parsed as Record<string, unknown>)[String(button)]
+    if (!row || typeof row !== 'object') continue
+    for (const gesture of FREE3_GESTURES) {
+      const value = (row as Record<string, unknown>)[gesture]
+      if (typeof value === 'string') layout[button][gesture] = value.trim()
+    }
+  }
+  return layout
+}
+
+/** The layout the user edits, out of the opaque module config bag. */
+export function readFree3Layout(values: Record<string, unknown> | undefined): Free3Layout {
+  return readLayoutValue(values?.[FREE3_LAYOUT_KEY])
+}
+
+/** The layout last written to the remote, or all empty before the first write. */
+export function readFree3Written(values: Record<string, unknown> | undefined): Free3Layout {
+  return readLayoutValue(values?.[FREE3_WRITTEN_KEY])
+}
+
+/** Serialize for storage, leaving out the gestures that are not set. */
+export function serializeFree3Layout(layout: Free3Layout): string {
+  const out: Record<string, Partial<Record<Free3Gesture, string>>> = {}
+  for (const button of FREE3_BUTTONS) {
+    const row: Partial<Record<Free3Gesture, string>> = {}
+    for (const gesture of FREE3_GESTURES) {
+      const value = layout[button][gesture].trim()
+      if (value) row[gesture] = value
+    }
+    if (Object.keys(row).length > 0) out[String(button)] = row
+  }
+  return JSON.stringify(out)
+}
+
+// ---- Key combinations ------------------------------------------------------
+
+interface Free3Key {
+  /** Accelerator spelling shown to the user. */
+  label: string
+  /** Windows virtual-key code: what the firmware expects in a step's "c". */
+  vk: number
+  /** Key name for a step's "k"; the firmware stores it and reads only "c". */
+  name: string
+}
+
+/** Modifiers in the order an accelerator lists them. */
+const MODIFIERS: Free3Key[] = [
+  { label: 'Ctrl', vk: 0xa2, name: 'ControlLeft' },
+  { label: 'Alt', vk: 0xa4, name: 'AltLeft' },
+  { label: 'Shift', vk: 0xa0, name: 'ShiftLeft' },
+  { label: 'Super', vk: 0x5b, name: 'MetaLeft' }
+]
+
+const MODIFIER_ALIASES: Record<string, string> = {
+  ctrl: 'Ctrl',
+  control: 'Ctrl',
+  alt: 'Alt',
+  option: 'Alt',
+  shift: 'Shift',
+  super: 'Super',
+  win: 'Super',
+  cmd: 'Super',
+  command: 'Super',
+  meta: 'Super'
+}
+
+/** Main keys by lower-case accelerator name (aliases included). */
+const KEYS: Record<string, Free3Key> = {}
+
+function addKey(label: string, vk: number, name: string, ...aliases: string[]): void {
+  const key: Free3Key = { label, vk, name }
+  for (const alias of [label, ...aliases]) KEYS[alias.toLowerCase()] = key
+}
+
+// F13–F24 exist on no keyboard, which makes them the natural choice for a
+// remote: nothing else sends them. Stock firmware cannot send them; the
+// patched one (tools/free3/fw) can.
+for (let i = 1; i <= 24; i++) addKey(`F${i}`, 0x6f + i, `F${i}`)
+for (const ch of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') addKey(ch, ch.charCodeAt(0), ch.toLowerCase())
+for (const ch of '0123456789') addKey(ch, ch.charCodeAt(0), ch)
+addKey('Up', 0x26, 'ArrowUp', 'ArrowUp')
+addKey('Down', 0x28, 'ArrowDown', 'ArrowDown')
+addKey('Left', 0x25, 'ArrowLeft', 'ArrowLeft')
+addKey('Right', 0x27, 'ArrowRight', 'ArrowRight')
+addKey('Space', 0x20, ' ')
+addKey('Return', 0x0d, 'Enter', 'Enter')
+addKey('Tab', 0x09, 'Tab')
+addKey('Esc', 0x1b, 'Escape', 'Escape')
+addKey('Backspace', 0x08, 'Backspace')
+addKey('Delete', 0x2e, 'Delete', 'Del')
+addKey('Insert', 0x2d, 'Insert', 'Ins')
+addKey('Home', 0x24, 'Home')
+addKey('End', 0x23, 'End')
+addKey('PageUp', 0x21, 'PageUp', 'PgUp')
+addKey('PageDown', 0x22, 'PageDown', 'PgDn')
+addKey('Pause', 0x13, 'Pause')
+addKey('ScrollLock', 0x91, 'ScrollLock')
+
+export type Free3ComboParse =
+  | {
+      ok: true
+      /** Canonical accelerator, e.g. `Ctrl+Alt+F13`; '' for an empty input. */
+      combo: string
+      /** Keys in press order: modifiers first, then the key. Empty for ''. */
+      keys: Free3Key[]
+    }
+  | { ok: false; error: string }
+
+/**
+ * Read a key combination typed as an accelerator: `F13`, `Ctrl+Alt+F9`,
+ * `shift+pagedown`. Case and spaces do not matter. Typing is the point —
+ * F13–F24 cannot be pressed on a keyboard to record them.
+ */
+export function parseFree3Combo(text: string): Free3ComboParse {
+  const tokens = text
+    .split('+')
+    .map((t) => t.trim())
+    .filter((t) => t !== '')
+  if (tokens.length === 0) return { ok: true, combo: '', keys: [] }
+
+  const modifiers = new Set<string>()
+  let main: Free3Key | null = null
+  for (const token of tokens) {
+    const lower = token.toLowerCase()
+    const modifier = MODIFIER_ALIASES[lower]
+    if (modifier) {
+      modifiers.add(modifier)
+      continue
+    }
+    const key = KEYS[lower]
+    if (!key) return { ok: false, error: `Unknown key “${token}”` }
+    if (main) return { ok: false, error: 'Only one key besides Ctrl, Alt, Shift and Super' }
+    main = key
+  }
+  if (!main) return { ok: false, error: 'Add a key after the modifiers, for example Ctrl+F13' }
+
+  const keys = [...MODIFIERS.filter((m) => modifiers.has(m.label)), main]
+  return { ok: true, combo: keys.map((k) => k.label).join('+'), keys }
+}
+
+// ---- Wire format -----------------------------------------------------------
+
+/** Query that changes nothing on the remote; also used to wake the link. */
+export const FREE3_FIRMWARE_QUERY = '{"o":"get","t":"firmware"}'
+
+/** How long the keys stay down, in ms. */
+const HOLD_MS = 30
+
+/**
+ * The `set` command that stores one key combination: press the keys in
+ * order, wait, release them in reverse.
+ */
+export function free3SetMessage(
+  button: Free3Button,
+  gesture: Free3Gesture,
+  keys: readonly Free3Key[]
+): string {
+  const steps: Array<Record<string, string | number>> = keys.map((k) => ({
+    t: 'down',
+    k: k.name,
+    c: k.vk
+  }))
+  steps.push({ t: 'wait', ms: HOLD_MS })
+  for (const k of [...keys].reverse()) steps.push({ t: 'up', k: k.name, c: k.vk })
+  return JSON.stringify({
+    o: 'set',
+    s: FREE3_POSITION,
+    k: button,
+    m: 'keyboard',
+    e: gesture,
+    v: steps,
+    r: 1
+  })
+}
+
+/**
+ * The command that switches a double click or a hold off.
+ *
+ * The protocol has no "delete": the remote stores whatever `set` it gets.
+ * But it stores the text as received and its JSON parser skips leading
+ * blanks, while the patched firmware (tools/free3/fw) treats a stored
+ * gesture as present only when the text starts with `{`. So a valid
+ * setting sent with a blank in front is stored and then counts as "no
+ * setting": the button stops waiting for that gesture. The key inside is
+ * never sent; F24 is there because a setting without a key is not known to
+ * be accepted.
+ *
+ * A click cannot be switched off this way: the click is read by stock code,
+ * which parses the stored text whatever it starts with.
+ */
+export function free3ClearMessage(button: Free3Button, gesture: 'double' | 'long'): string {
+  return ' ' + free3SetMessage(button, gesture, [KEYS.f24])
+}
+
+/** A USB packet of the remote carries at most this many bytes. */
+const PACKET_BYTES = 64
+const CHUNK_BYTES = 55
+
+/**
+ * Split a message into the packets to send. Up to 64 bytes go as they are;
+ * longer ones are cut into 55-byte chunks, each prefixed `S<d>[i/n]`. The
+ * firmware reads only i and n — `<d>` must be there and must be one
+ * character. Messages are plain ASCII, so characters are bytes.
+ */
+export function free3Frames(message: string): string[] {
+  if (message.length <= PACKET_BYTES) return [message]
+  const total = Math.ceil(message.length / CHUNK_BYTES)
+  const frames: string[] = []
+  for (let i = 0; i < total; i++) {
+    frames.push(`S1[${i + 1}/${total}]` + message.slice(i * CHUNK_BYTES, (i + 1) * CHUNK_BYTES))
+  }
+  return frames
+}
+
+export interface Free3Setting {
+  button: Free3Button
+  gesture: Free3Gesture
+  /** Canonical accelerator; '' when the gesture is being switched off. */
+  combo: string
+  /** The command to send for it. */
+  message: string
+}
+
+export interface Free3LayoutError {
+  button: Free3Button
+  gesture: Free3Gesture
+  error: string
+}
+
+/**
+ * Turn a layout into the commands to send: a `set` for every gesture that
+ * has a combination, and a switch-off for every double click and hold that
+ * has none. A click that is not set produces nothing — the remote keeps the
+ * click it has.
+ */
+export function free3LayoutSettings(layout: Free3Layout): {
+  settings: Free3Setting[]
+  errors: Free3LayoutError[]
+} {
+  const settings: Free3Setting[] = []
+  const errors: Free3LayoutError[] = []
+  for (const button of FREE3_BUTTONS) {
+    for (const gesture of FREE3_GESTURES) {
+      const parsed = parseFree3Combo(layout[button][gesture])
+      if (!parsed.ok) {
+        errors.push({ button, gesture, error: parsed.error })
+      } else if (parsed.keys.length > 0) {
+        settings.push({
+          button,
+          gesture,
+          combo: parsed.combo,
+          message: free3SetMessage(button, gesture, parsed.keys)
+        })
+      } else if (gesture !== 'click') {
+        settings.push({ button, gesture, combo: '', message: free3ClearMessage(button, gesture) })
+      }
+    }
+  }
+  return { settings, errors }
+}
+
+// ---- IPC results -----------------------------------------------------------
+
+export interface Free3Status {
+  /** True when the remote is on a USB cable and answered on its serial port. */
+  connected: boolean
+  /** Serial port it was found on, e.g. `COM7`. */
+  port?: string
+  /** Firmware version it reported, e.g. `V0.14`. */
+  firmware?: string
+  /** Why it could not be reached, when it is plugged in but did not answer. */
+  error?: string
+}
+
+export interface Free3WriteResult {
+  /** How many gesture settings were sent. */
+  written: number
+  port: string
+  firmware: string
+}

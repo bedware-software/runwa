@@ -81,7 +81,7 @@ An alias is a short string attached to one result. Typing it exactly runs that r
 
 ## Modules
 
-Modules are switched on and off in Settings. On a fresh install App Search, Window Switcher, Command Palette, User Commands, Flashcards, Route Check, Keyboard Remap, Auto Dark Mode and Notifications are on; Hotstrings, Ulanzi and Groq Transcription are off.
+Modules are switched on and off in Settings. On a fresh install App Search, Window Switcher, Command Palette, User Commands, Flashcards, Route Check, Keyboard Remap, Auto Dark Mode and Notifications are on; Hotstrings, Ulanzi, Free3 Remote and Groq Transcription are off.
 
 ### App Search
 
@@ -202,6 +202,15 @@ Shows the active Ulanzi Studio profile in the notification strip when it changes
 - Per-profile display: *Brief* (1.5 seconds), *Sticky* (until another profile becomes active), *Hidden*, or automatic.
 - Automatic means sticky for a profile that follows no app and brief for profiles bound to an app.
 - Each profile can be given a label shown instead of its name.
+
+### Free3 Remote
+
+Sets up the three buttons of a HanLinYue Free3 Bluetooth remote: the key or combination each one sends on a click, a double click and a hold. The remote stores the layout and sends it as a keyboard, so the keys work in any app and can be bound to anything in Runwa.
+
+- Combinations are typed: `F13`, `Ctrl+Alt+F9`, `Shift+PageDown`. F13–F24 exist on no keyboard, so only the remote triggers what is bound to them.
+- *Write to remote* sends the layout over a USB cable; Runwa finds the remote's port itself. An empty field is not written, and the remote keeps what it has there.
+- The layout applies over Bluetooth. While the cable is in, the remote sends Ctrl+C, Ctrl+V and Ctrl+X.
+- Double click, hold and F13–F24 need the patched firmware in `tools/free3/fw`; stock firmware V0.14 runs only the click settings. Notes on the remote and its protocol: `docs/free3-remote.md`.
 
 ### Groq Transcription
 
