@@ -22,3 +22,10 @@ native/npm/
 
 # TS build info
 *.tsbuildinfo
+
+# Free3 remote firmware tools: third-party data, flash dumps and built images stay local
+tools/free3/fw/isa/
+tools/free3/fw/jl-uboot-tool/
+tools/free3/fw/work/
+tools/free3/**/*.bin
+tools/free3/**/__pycache__/

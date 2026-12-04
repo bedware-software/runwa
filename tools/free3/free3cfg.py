@@ -5,8 +5,13 @@ Settings are stored at once but take effect only after the USB cable is unplugge
 
 usage:
   free3cfg.py PORT get model|firmware|mac|battery
-  free3cfg.py PORT combo <button 1-3> <click|doubleclick|longpress> <keys> [--wait 30]
+  free3cfg.py PORT combo <button 1-3> <gesture> <keys> [--wait 30]
+        gesture: click | double | long on firmware V0.14; doubleclick | longpress on V0.15
         keys: '+'-joined, e.g. ctrl+alt+shift+f9, f9, cmd+space   (names: see KEYS below)
+  free3cfg.py PORT set <button>:<gesture>:<keys> [<button>:<gesture>:<keys> ...]
+        several settings over one open port, e.g.  set 1:click:f13 1:long:f14 3:double:ctrl+f15
+        Stock V0.14 is known to keep only the first setting sent after a (re)connect when each one is sent by
+        its own run of this tool; the patched firmware (tools/free3/fw) reloads its tables before every command.
   free3cfg.py PORT preset <name>        e.g. keyboard_lr, keyboard_ud (built-in layouts)
   free3cfg.py PORT raw '<json>'
   --switch R|M|P   slider position the setting is for (default P)
@@ -16,9 +21,9 @@ PORT: COM7 on Windows, /dev/cu.usbmodem* on macOS.
 import json, sys, time
 
 # name -> (Windows virtual-key code the firmware expects in "c", key name for "k")
-KEYS = {'ctrl': (0xA2, 'Control'), 'shift': (0xA0, 'Shift'), 'alt': (0xA4, 'Alt'), 'win': (0x5B, 'Meta'),
-        'cmd': (0x5B, 'Meta'), 'rctrl': (0xA3, 'Control'), 'rshift': (0xA1, 'Shift'), 'ralt': (0xA5, 'Alt')}
-for i in range(1, 13):
+KEYS = {'ctrl': (0xA2, 'ControlLeft'), 'shift': (0xA0, 'ShiftLeft'), 'alt': (0xA4, 'AltLeft'), 'win': (0x5B, 'MetaLeft'),
+        'cmd': (0x5B, 'MetaLeft'), 'rctrl': (0xA3, 'ControlRight'), 'rshift': (0xA1, 'ShiftRight'), 'ralt': (0xA5, 'AltRight')}
+for i in range(1, 25):  # F13-F24 are sent only by the patched firmware (tools/free3/fw); stock maps them to nothing
     KEYS[f'f{i}'] = (0x6F + i, f'F{i}')
 for ch in 'abcdefghijklmnopqrstuvwxyz':
     KEYS[ch] = (ord(ch.upper()), ch)
@@ -29,7 +34,9 @@ KEYS.update({'pause': (0x13, 'Pause'), 'scrolllock': (0x91, 'ScrollLock'), 'esc'
              'pageup': (0x21, 'PageUp'), 'pagedown': (0x22, 'PageDown'), 'left': (0x25, 'ArrowLeft'),
              'up': (0x26, 'ArrowUp'), 'right': (0x27, 'ArrowRight'), 'down': (0x28, 'ArrowDown'),
              'space': (0x20, ' '), 'enter': (0x0D, 'Enter'), 'tab': (0x09, 'Tab'), 'backspace': (0x08, 'Backspace')})
-# F13-F24 are NOT possible without a firmware patch: the firmware's VK->HID table maps them to 0.
+# Gesture names: firmware V0.14 compares click / double / long; V0.15 (per the official app) uses
+# click / doubleclick / longpress. Pass the one your firmware knows.
+GESTURES = ('click', 'double', 'long', 'doubleclick', 'longpress')
 
 
 class WinPort:
@@ -90,6 +97,19 @@ class SerialPort:
         self.s.close()
 
 
+def next_seq():
+    """The firmware drops a command whose S{seq} equals the previous one: cycle 1..9 across runs."""
+    import os, tempfile
+    path = os.path.join(tempfile.gettempdir(), 'free3cfg.seq')
+    try:
+        last = int(open(path).read().strip())
+    except (OSError, ValueError):
+        last = 0
+    seq = last % 9 + 1
+    open(path, 'w').write(str(seq))
+    return seq
+
+
 def frames(msg: bytes, seq=1, chunk=55):
     """<=64 bytes: one raw packet. Longer: 55-byte chunks, each prefixed S{seq}[i/n]."""
     if len(msg) <= 64:
@@ -117,33 +137,46 @@ def main(argv):
     port, cmd, args = argv[0], argv[1], argv[2:]
     switch = opts['--switch'].upper()
     if cmd == 'get':
-        msg = {'o': 'get', 't': args[0]}
+        msgs = [{'o': 'get', 't': args[0]}]
     elif cmd == 'combo':
-        assert args[1] in ('click', 'doubleclick', 'longpress'), 'gesture: click|doubleclick|longpress'
-        msg = combo(args[0], args[1], args[2], switch, int(opts['--wait']))
+        assert args[1] in GESTURES, 'gesture: ' + '|'.join(GESTURES)
+        msgs = [combo(args[0], args[1], args[2], switch, int(opts['--wait']))]
+    elif cmd == 'set':
+        msgs = []
+        for item in args:
+            button, gesture, keys = item.split(':', 2)
+            assert button in ('1', '2', '3'), f'{item}: button 1-3'
+            assert gesture in GESTURES, f'{item}: gesture ' + '|'.join(GESTURES)
+            msgs.append(combo(button, gesture, keys, switch, int(opts['--wait'])))
+        assert msgs, 'set: at least one <button>:<gesture>:<keys>'
     elif cmd == 'preset':
-        msg = {'o': 'set', 's': switch, 'm': 'preset', 'v': args[0]}
+        msgs = [{'o': 'set', 's': switch, 'm': 'preset', 'v': args[0]}]
     elif cmd == 'raw':
-        msg = json.loads(args[0])
+        msgs = [json.loads(args[0])]
     else:
         raise SystemExit(__doc__)
-    raw = json.dumps(msg, separators=(',', ':')).encode()
-    assert b'JUMPBOOT' not in raw  # these raw bytes reboot the chip into its bootloader
-    fr = frames(raw)
-    print(f'json {len(raw)} bytes, {len(fr)} packet(s)')
-    for f in fr:
-        print('  >', f.decode())
+    batch = []
+    for msg in msgs:
+        raw = json.dumps(msg, separators=(',', ':')).encode()
+        assert b'JUMPBOOT' not in raw  # these raw bytes reboot the chip into its bootloader
+        assert len(raw) <= 1000, f'setting is {len(raw)} bytes; the remote takes at most 1000'
+        fr = frames(raw, next_seq() if not dry and len(raw) > 64 else 1)
+        print(f'json {len(raw)} bytes, {len(fr)} packet(s)')
+        for f in fr:
+            print('  >', f.decode())
+        batch.append(fr)
     if dry:
         return
-    p = WinPort(port) if sys.platform == 'win32' else SerialPort(port)
+    p = WinPort(port) if sys.platform == 'win32' else SerialPort(port)  # one open port for the whole batch
     try:
-        for f in fr:
-            p.write(f); time.sleep(0.05)
-        resp = p.read_all()
-        print('  <', resp.decode('utf-8', 'replace') if resp else '(no reply; set commands are not acknowledged)')
+        for n, fr in enumerate(batch):
+            for f in fr:
+                p.write(f); time.sleep(0.05)
+            resp = p.read_all(1.5 if n == len(batch) - 1 else 0.8)  # also the time the remote needs to store it
+            print('  <', resp.decode('utf-8', 'replace') if resp else '(no reply; set commands are not acknowledged)')
     finally:
         p.close()
-    if msg.get('o') == 'set':
+    if any(m.get('o') == 'set' for m in msgs):
         print('Unplug and replug the USB cable to apply.')
 
 
