@@ -10,8 +10,7 @@ usage:
         keys: '+'-joined, e.g. ctrl+alt+shift+f9, f9, cmd+space   (names: see KEYS below)
   free3cfg.py PORT set <button>:<gesture>:<keys> [<button>:<gesture>:<keys> ...]
         several settings over one open port, e.g.  set 1:click:f13 1:long:f14 3:double:ctrl+f15
-        Stock V0.14 is known to keep only the first setting sent after a (re)connect when each one is sent by
-        its own run of this tool; the patched firmware (tools/free3/fw) reloads its tables before every command.
+        Every run first asks for the firmware version until the remote answers: see sync().
   free3cfg.py PORT preset <name>        e.g. keyboard_lr, keyboard_ud (built-in layouts)
   free3cfg.py PORT raw '<json>'
   --switch R|M|P   slider position the setting is for (default P)
@@ -65,10 +64,10 @@ class WinPort:
         if not self.k.WriteFile(self.h, data, len(data), self.ct.byref(n), None) or n.value != len(data):
             raise OSError('write failed')
 
-    def read_all(self, total_s=1.5):
+    def read_all(self, total_s=1.5, stop=None):
         out = b''; end = time.time() + total_s
         buf = self.ct.create_string_buffer(512); n = self.wt.DWORD()
-        while time.time() < end:
+        while time.time() < end and not (stop and stop in out):
             if self.k.ReadFile(self.h, buf, 512, self.ct.byref(n), None) and n.value:
                 out += buf.raw[:n.value]; end = time.time() + 0.4
         return out
@@ -85,9 +84,9 @@ class SerialPort:
     def write(self, data):
         self.s.write(data); self.s.flush()
 
-    def read_all(self, total_s=1.5):
+    def read_all(self, total_s=1.5, stop=None):
         out = b''; end = time.time() + total_s
-        while time.time() < end:
+        while time.time() < end and not (stop and stop in out):
             chunk = self.s.read(512)
             if chunk:
                 out += chunk; end = time.time() + 0.4
@@ -116,6 +115,22 @@ def frames(msg: bytes, seq=1, chunk=55):
         return [msg]
     parts = [msg[i:i + chunk] for i in range(0, len(msg), chunk)]
     return [f'S{seq}[{i + 1}/{len(parts)}]'.encode() + p for i, p in enumerate(parts)]
+
+
+def sync(p, tries=5):
+    """Make the port usable after it was opened; returns the firmware version.
+
+    When a port is opened again, the first packet to the remote and its first answer can both be lost (seen on
+    Windows: the first query gets no answer, the second is handled but its answer is lost, the third works; this
+    fits a host that restarts the USB data toggles on open while the remote keeps its own). A setting sent as the
+    first thing after a reopen then loses its first packet. So ask for the firmware version, which changes
+    nothing, until an answer comes."""
+    for _ in range(tries):
+        p.write(b'{"o":"get","t":"firmware"}')
+        r = p.read_all(0.6, stop=b'}')
+        if b'getresult' in r:
+            return json.loads(r[r.index(b'{'):r.rindex(b'}') + 1]).get('v')
+    raise SystemExit('the remote does not answer on this port (is it the Free3 serial port? replug the cable)')
 
 
 def combo(button, gesture, keys, switch, wait_ms):
@@ -169,6 +184,7 @@ def main(argv):
         return
     p = WinPort(port) if sys.platform == 'win32' else SerialPort(port)  # one open port for the whole batch
     try:
+        print('firmware', sync(p))
         for n, fr in enumerate(batch):
             for f in fr:
                 p.write(f); time.sleep(0.05)
