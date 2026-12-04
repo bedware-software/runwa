@@ -223,8 +223,16 @@ export function parseFree3Combo(text: string): Free3ComboParse {
 
 // ---- Wire format -----------------------------------------------------------
 
-/** Query that changes nothing on the remote; also used to wake the link. */
-export const FREE3_FIRMWARE_QUERY = '{"o":"get","t":"firmware"}'
+/**
+ * What the remote can be asked about itself. Nothing else can be read: there
+ * is no query for the stored layout.
+ */
+export type Free3Question = 'model' | 'firmware' | 'battery' | 'mac'
+
+/** A query that changes nothing on the remote; `firmware` also wakes the link. */
+export function free3Query(question: Free3Question): string {
+  return JSON.stringify({ o: 'get', t: question })
+}
 
 /** How long the keys stay down, in ms. */
 const HOLD_MS = 30
@@ -351,6 +359,12 @@ export interface Free3Status {
   port?: string
   /** Firmware version it reported, e.g. `V0.14`. */
   firmware?: string
+  /** Model name it reported, e.g. `Free 3`. */
+  model?: string
+  /** Battery charge it reported, in percent. */
+  battery?: number
+  /** Its Bluetooth address as it prints it, e.g. `AA-BB-CC-DD-EE-FF`. */
+  address?: string
   /** Why it could not be reached, when it is plugged in but did not answer. */
   error?: string
 }

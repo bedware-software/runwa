@@ -1,15 +1,16 @@
 import type { SerialPort } from 'serialport'
 import {
-  FREE3_FIRMWARE_QUERY,
   FREE3_USB_PRODUCT_ID,
   FREE3_USB_VENDOR_ID,
   free3Frames,
+  free3Query,
+  type Free3Question,
   type Free3Setting
 } from '@shared/free3-remote'
 
 /**
  * The USB serial port (CDC) of a Free3 remote: finds it by the remote's USB
- * ids, asks for the firmware version, sends settings.
+ * ids, asks what it says about itself, sends settings.
  *
  * The port is opened for one operation and closed again, so the remote is
  * never held: other tools can use it between operations. Nothing here
@@ -30,6 +31,16 @@ export interface Free3Port {
   port: string
   /** Firmware version it reported, e.g. `V0.14`. */
   firmware: string
+}
+
+/** The port plus what else the remote says about itself; a part it did not answer is left out. */
+export interface Free3Device extends Free3Port {
+  /** Model name, e.g. `Free 3`. */
+  model?: string
+  /** Battery charge in percent. */
+  battery?: number
+  /** Bluetooth address as the remote prints it, e.g. `AA-BB-CC-DD-EE-FF`. */
+  address?: string
 }
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
@@ -100,18 +111,26 @@ class Link {
     }
   }
 
-  /** Ask for the firmware version once; null when no answer comes in time. */
-  async askFirmware(): Promise<string | null> {
+  /**
+   * Ask the remote one thing about itself; null when no answer comes in
+   * time. Every answer is a string: `{"o":"getresult","t":"battery","v":"85"}`.
+   */
+  async ask(question: Free3Question): Promise<string | null> {
     this.received = ''
-    await this.write(FREE3_FIRMWARE_QUERY)
+    await this.write(free3Query(question))
     const deadline = Date.now() + ANSWER_MS
     while (Date.now() < deadline) {
       const end = this.received.indexOf('}')
       if (end >= 0) {
         const start = this.received.indexOf('{')
         try {
-          const answer = JSON.parse(this.received.slice(start, end + 1)) as { v?: unknown }
-          if (typeof answer.v === 'string') return answer.v
+          const answer = JSON.parse(this.received.slice(start, end + 1)) as {
+            t?: unknown
+            v?: unknown
+          }
+          // A late answer to an earlier question is not the one waited for.
+          const ours = answer.t === undefined || answer.t === question
+          if (ours && typeof answer.v === 'string') return answer.v
         } catch {
           // Not an answer of ours; keep waiting.
         }
@@ -135,7 +154,7 @@ class Link {
    */
   async wake(): Promise<string> {
     for (let i = 0; i < WAKE_TRIES; i++) {
-      const firmware = await this.askFirmware()
+      const firmware = await this.ask('firmware')
       if (firmware !== null) return firmware
     }
     throw new Error(
@@ -185,9 +204,25 @@ async function withRemote<T>(task: (link: Link, info: Free3Port) => Promise<T>):
   }
 }
 
-/** Where the remote is and which firmware it runs; null when it is not plugged in. */
-export function free3Probe(): Promise<Free3Port | null> {
-  return serialized(() => withRemote(async (_link, info) => info))
+/**
+ * Where the remote is and what it says about itself; null when it is not
+ * plugged in. Only the firmware version is required: it is what proves the
+ * link works.
+ */
+export function free3Probe(): Promise<Free3Device | null> {
+  return serialized(() =>
+    withRemote(async (link, info) => {
+      const device: Free3Device = { ...info }
+      const model = await link.ask('model')
+      if (model) device.model = model
+      // The charge comes as decimal digits, 0–100.
+      const battery = await link.ask('battery')
+      if (battery !== null && /^\d{1,3}$/.test(battery)) device.battery = Number(battery)
+      const address = await link.ask('mac')
+      if (address) device.address = address
+      return device
+    })
+  )
 }
 
 /**
@@ -203,7 +238,7 @@ export function free3Send(settings: readonly Free3Setting[]): Promise<Free3Port 
         // It needs a moment to store one before the next arrives.
         await sleep(STORE_MS)
       }
-      if ((await link.askFirmware()) === null) {
+      if ((await link.ask('firmware')) === null) {
         throw new Error(
           'The device stopped answering while the layout was being written. Unplug the cable, plug it back in and write again.'
         )

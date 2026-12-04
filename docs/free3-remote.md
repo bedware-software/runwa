@@ -42,7 +42,7 @@
 
 | Что | Команда |
 |---|---|
-| Чтение | `{"o":"get","t":"model"}` → `{"o":"getresult","t":"model","v":"Free 3"}`; также `battery`, `mac`, `firmware` |
+| Чтение | `{"o":"get","t":"model"}` → `{"o":"getresult","t":"model","v":"Free 3"}`; также `battery` (строка с числом процентов, `"0"`…`"100"`), `mac` (адрес Bluetooth, шесть байт через дефис) и `firmware`. Модуль Runwa показывает всё это при подключении |
 | Встроенная раскладка | `{"o":"set","s":"P","m":"preset","v":"keyboard_lr"}` (`keyboard_ud`, …). **Без `v` команда ничего не делает** |
 | Сочетание / макрос | `{"o":"set","s":"P","k":1,"m":"keyboard","e":"click","v":[{"t":"down","k":"PageDown","c":34},{"t":"wait","ms":30},{"t":"up","k":"PageDown","c":34}],"r":1}` |
 | Действие для телефона | `{"o":"set","k":2,"m":"mouse","e":"doubleclick","v":"like","r":"forever"}` |

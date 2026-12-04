@@ -31,6 +31,17 @@ function readableError(error: unknown): string {
     'Something went wrong. Please try again.'
 }
 
+/** One line of what the connected device says about itself. */
+function deviceSummary(status: Free3Status): string {
+  const parts: string[] = []
+  if (status.model) parts.push(status.model)
+  if (status.firmware) parts.push(`firmware ${status.firmware}`)
+  if (status.battery !== undefined) parts.push(`battery ${status.battery}%`)
+  if (status.port) parts.push(`port ${status.port}`)
+  if (status.address) parts.push(`Bluetooth address ${status.address}`)
+  return parts.join(' · ')
+}
+
 /** True when the saved value differs from what the remote got last. */
 function isPending(gesture: Free3Gesture, combo: string, writtenCombo: string): boolean {
   // An empty click is not written at all, so it is never waiting.
@@ -82,7 +93,13 @@ export function Free3RemoteSection() {
     try {
       const result = await window.electronAPI.free3RemoteWrite()
       setWriteResult(result)
-      setStatus({ connected: true, port: result.port, firmware: result.firmware })
+      // Keep the model, charge and address the last look at the device gave.
+      setStatus((seen) => ({
+        ...(seen?.connected ? seen : {}),
+        connected: true,
+        port: result.port,
+        firmware: result.firmware
+      }))
     } catch (err) {
       setWriteError(readableError(err))
     } finally {
@@ -132,10 +149,7 @@ export function Free3RemoteSection() {
             {status.error}
           </Notice>
         ) : status.connected ? (
-          <PanelRow
-            title="Connected"
-            description={`Port ${status.port}, firmware ${status.firmware}`}
-          />
+          <PanelRow title="Connected" description={deviceSummary(status)} />
         ) : (
           <PanelRow className="py-5 text-xs text-muted-foreground">
             Not connected. Plug the device in with a USB cable to write the layout.
