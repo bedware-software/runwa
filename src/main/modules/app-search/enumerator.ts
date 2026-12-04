@@ -1,7 +1,9 @@
 import { spawn } from 'child_process'
+import { shell } from 'electron'
 import fs from 'fs/promises'
 import os from 'os'
 import path from 'path'
+import { dedupeByName } from './dedupe'
 
 /**
  * A launchable installed app. One of `filePath` or `uwpAppId` is set:
@@ -26,6 +28,8 @@ export interface AppEntry {
    * this directory.
    */
   installLocation?: string
+  /** Ids of same-named entries folded into this one — see `dedupeByName`. */
+  mergedIds?: string[]
   source: 'start-menu' | 'uwp' | 'desktop' | 'applications' | 'custom'
 }
 
@@ -529,29 +533,23 @@ async function walkAllSources(opts: EnumerateOptions): Promise<AppEntry[]> {
     collected.push(...(await enumerateCustomPaths(opts.customPaths, opts.includeHidden)))
   }
 
-  const deduped = dedupeByName(collected)
+  const deduped = dedupeByName(collected, isPackagedShortcut)
   deduped.sort((a, b) => a.name.localeCompare(b.name))
   return deduped
 }
 
 /**
- * Dedupe by case-insensitive name, preferring entries with a real filePath
- * (icon-resolvable) over UWP-only entries when names collide. E.g. if the
- * Start Menu walk finds "Paint.lnk" and Get-StartApps also returns a UWP
- * "Paint", keep the .lnk.
+ * True for a .lnk that has no filesystem target — a shortcut to a packaged
+ * app's AUMID (see `dedupeByName`). Electron throws on some shell-namespace
+ * shortcuts; those have no file target either.
  */
-function dedupeByName(apps: AppEntry[]): AppEntry[] {
-  const seen = new Map<string, AppEntry>()
-  for (const a of apps) {
-    const key = a.name.toLowerCase()
-    const existing = seen.get(key)
-    if (!existing) {
-      seen.set(key, a)
-    } else if (!existing.filePath && a.filePath) {
-      seen.set(key, a)
-    }
+function isPackagedShortcut(filePath: string): boolean {
+  if (process.platform !== 'win32' || !filePath.toLowerCase().endsWith('.lnk')) return false
+  try {
+    return shell.readShortcutLink(filePath).target.trim() === ''
+  } catch {
+    return true
   }
-  return [...seen.values()]
 }
 
 export function invalidateAppCache(): void {
