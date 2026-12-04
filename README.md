@@ -175,6 +175,7 @@ A system-wide tap/hold remapping layer driven by a YAML rules file, implemented 
 - Option: a `switch_to_workspace` rule for the desktop you are already on jumps back to the previous desktop.
 - Windows: individual apps can be excluded from remapping while they are fullscreen, from the Window Switcher action menu. The list is managed in settings.
 - macOS needs Accessibility permission.
+- macOS: while secure input is on, the system keeps every key press from Runwa, so remapping and desktop switching stop. Password fields turn it on for a moment. When it stays on for a few seconds, a notification names the process that holds it, and the log has a `[keyboard-remap] secure input on` line. To check it by hand, run `swift scripts/mac-keys-check.swift $(pgrep -x Runwa)`. If an app holds it, quit that app. If `loginwindow` holds it, lock and unlock the screen (Ctrl+Cmd+Q), and if that does not help, log out or reboot. Restarting or reinstalling Runwa does not help.
 
 ### Hotstrings
 

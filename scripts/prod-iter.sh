@@ -36,11 +36,11 @@ case $(uname -m) in
   *)      die "unsupported architecture $(uname -m)" ;;
 esac
 
-# A rustc older than native/Cargo.toml's rust-version would fail step 2/7 only after a commit,
+# A rustc older than native/Cargo.toml's rust-version would fail step 2/8 only after a commit,
 # and after the build has deleted the addon's generated bindings. Refuse it now.
 node scripts/check-rust-version.mjs || die "the Rust toolchain cannot build native/, see above"
 
-step "1/7 Commit"
+step "1/8 Commit"
 old_version=$(pkg_version)
 if [[ -z $(git status --porcelain) ]]; then
   installed=$([[ -d $app ]] && bundle_version $app || print none)
@@ -74,13 +74,13 @@ else
 fi
 commit=$(git rev-parse HEAD)
 
-step "2/7 Build $version for $arch (Runwa keeps running)"
+step "2/8 Build $version for $arch (Runwa keeps running)"
 # Only this Mac's .app: without --<arch> --dir electron-builder also packs a dmg and a zip for
 # both architectures. The Rust addon is built universal either way, and dist:mac rebuilds it
 # from scratch, so there is no separate build:native step.
 npm run dist:mac -- --$arch --dir -c.extraMetadata.gitCommit=$commit
 
-step "3/7 Check build output"
+step "3/8 Check build output"
 [[ -d $built ]] || die "$built not found, did the build fail?"
 built_version=$(bundle_version $built)
 [[ $built_version == $version ]] || die "$built is $built_version, expected $version"
@@ -93,7 +93,7 @@ codesign -d -r- $built 2>/dev/null | grep -q '^designated => identifier "dev.dmi
   die "$built lacks the identifier-based designated requirement, did scripts/mac-after-sign.mjs run?"
 print "$built is $built_version (${commit[1,7]})"
 
-step "4/7 Stop Runwa"
+step "4/8 Stop Runwa"
 if runwa_running; then
   # SIGTERM is a graceful app.quit() (see the signal handlers in src/main/index.ts), and
   # Runwa force-kills itself if that takes over 2s. The -9 is for a truly wedged process.
@@ -109,7 +109,7 @@ else
   print "Runwa is not running"
 fi
 
-step "5/7 Install to $app"
+step "5/8 Install to $app"
 # Replace the whole bundle: files the new version dropped would otherwise linger inside it and
 # break the code-signature seal. ditto keeps the framework symlinks and xattrs intact. The old
 # bundle is parked, not deleted, until the copy lands, so a failed copy can't leave the
@@ -123,7 +123,7 @@ if ! ditto $built $app; then
 fi
 rm -rf ${parked:h}
 
-step "6/7 Relaunch"
+step "6/8 Relaunch"
 installed=$(bundle_version $app)
 [[ $installed == $version ]] || die "the installed app reports $installed, expected $version"
 [[ $(bundle_commit $app) == $commit ]] || die "the installed app is not stamped with $commit"
@@ -131,7 +131,29 @@ open $app
 for i in {1..50}; do runwa_running && break; sleep 0.1; done
 runwa_running || die "Runwa did not start, check $log"
 
-step "7/7 Push"
+step "7/8 Check the keys reach Runwa"
+# A build that starts but hears no keys looks fine from here and dead to the owner
+# (2026-12-04). Read-only: the log for the grant and the hook, the window server for the tap
+# and for secure input. Nothing is pressed. Before the push, so a dead build does not ship.
+pid=$(pgrep -x Runwa)
+for i in {1..100}; do
+  grep -q "pid=$pid,.*" $log && grep -A40 "pid=$pid," $log | grep -q '\[keyboard-remap\] started' && break
+  sleep 0.1
+done
+started=$(grep -A40 "pid=$pid," $log)
+print -r -- $started | grep -q 'accessibility=true' ||
+  die "Runwa $version runs without Accessibility. System Settings > Privacy & Security > Accessibility: remove Runwa, add /Applications/Runwa.app again, then rerun"
+print -r -- $started | grep -q '\[keyboard-remap\] started' ||
+  die "the keyboard-remap hook did not start in 10s, check $log"
+keys_rc=0
+swift scripts/mac-keys-check.swift $pid || keys_rc=$?
+case $keys_rc in
+  0) ;;
+  2) die "$version is installed, but macOS secure input is on, so no keys reach Runwa. Lock and unlock the screen (Ctrl+Cmd+Q), check with: swift scripts/mac-keys-check.swift \$(pgrep -x Runwa), then push" ;;
+  *) die "$version is installed, but Runwa has no working keyboard tap (see above). Not pushing" ;;
+esac
+
+step "8/8 Push"
 # Last on purpose: the new build is already running, so a failed push (offline, remote moved
 # on) costs nothing but a retry. -u origin HEAD also covers a branch with no upstream yet.
 git push -u origin HEAD || die "$version is installed, but the push failed"

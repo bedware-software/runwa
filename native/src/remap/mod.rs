@@ -25,6 +25,9 @@ pub mod macos;
 pub mod macos_ax;
 
 #[cfg(target_os = "macos")]
+pub mod secure_input;
+
+#[cfg(target_os = "macos")]
 pub mod macos_close_window;
 
 #[cfg(target_os = "macos")]

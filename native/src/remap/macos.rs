@@ -13,7 +13,7 @@
 //!     the callback so the hook self-heals.
 
 use std::process::Command;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU32, Ordering};
 use std::sync::Arc;
 use std::thread;
 
@@ -32,6 +32,36 @@ use smallvec::{smallvec, SmallVec};
 use super::rules::{LanguageCode, Modifier, ModifierMask, NamedKey, ResolvedRules, SyntheticEvent};
 use super::state::{Action, EventKind, LogicalKey, RawEvent, StateMachine};
 use super::synth::INJECT_TAG;
+
+// ---------------------------------------------------------------------------
+// Tap self-heal
+//
+// macOS disables a tap whose callback runs too long (`TapDisabledByTimeout`)
+// or on some user input (`TapDisabledByUserInput`), and then delivers one
+// event of that type. Unless the tap is enabled again right there, the
+// keyboard stays dead until Runwa restarts. The callback only gets the event,
+// not the tap, so the hook thread parks the tap's mach port here.
+
+#[link(name = "CoreGraphics", kind = "framework")]
+extern "C" {
+    fn CGEventTapEnable(tap: *mut std::ffi::c_void, enable: bool);
+}
+
+static TAP_PORT: AtomicPtr<std::ffi::c_void> = AtomicPtr::new(std::ptr::null_mut());
+/// How many times macOS disabled the tap and we turned it back on.
+static TAP_REENABLED: AtomicU32 = AtomicU32::new(0);
+
+/// Turn the tap back on after macOS disabled it. Returns false when there is
+/// no live tap to enable (between `stop` and the thread winding down).
+fn reenable_tap() -> bool {
+    let port = TAP_PORT.load(Ordering::Acquire);
+    if port.is_null() {
+        return false;
+    }
+    unsafe { CGEventTapEnable(port, true) };
+    TAP_REENABLED.fetch_add(1, Ordering::Relaxed);
+    true
+}
 
 // ---------------------------------------------------------------------------
 // Handle + registry state
@@ -125,6 +155,10 @@ pub fn install(rules: ResolvedRules) -> Result<MacosHook, String> {
                     *run_loop_clone.lock() = Some(current_loop);
 
                     tap.enable();
+                    TAP_PORT.store(
+                        tap.mach_port().as_concrete_TypeRef() as *mut std::ffi::c_void,
+                        Ordering::Release,
+                    );
 
                     {
                         let mut s = ready_state_clone.lock();
@@ -136,7 +170,8 @@ pub fn install(rules: ResolvedRules) -> Result<MacosHook, String> {
                     CFRunLoop::run_current();
 
                     // Tap dropped here (goes out of scope) — cleans up the
-                    // underlying mach port.
+                    // underlying mach port, so nobody may enable it after.
+                    TAP_PORT.store(std::ptr::null_mut(), Ordering::Release);
                     drop(tap);
                 }
                 Err(e) => {
@@ -248,7 +283,7 @@ extern "C" {
     fn IsSecureEventInputEnabled() -> core_foundation_sys::base::Boolean;
 }
 
-fn secure_input_enabled() -> bool {
+pub(super) fn secure_input_enabled() -> bool {
     // ~4ns per call — cheap enough to ask on every event, which beats
     // caching it: macOS offers no notification when the flag flips.
     unsafe { IsSecureEventInputEnabled() != 0 }
@@ -267,12 +302,20 @@ fn tap_callback(
         etype,
         CGEventType::TapDisabledByTimeout | CGEventType::TapDisabledByUserInput
     ) {
-        // Re-enabling needs the mach port, which we don't have here. Best
-        // effort: post-back a noop and trust that the next tap install
-        // will recover. In practice tap-disable-by-timeout is rare if the
-        // state machine returns quickly.
+        // Until 2026-12-04 this only returned, so one slow callback left
+        // the keyboard dead until a restart.
+        let healed = reenable_tap();
+        eprintln!(
+            "[keyboard-remap] macOS disabled the tap ({etype:?}); re-enabled: {healed} (total {})",
+            TAP_REENABLED.load(Ordering::Relaxed)
+        );
         return CallbackResult::Keep;
     }
+
+    // Tell JS when secure input flips: while it's on, every KeyDown/KeyUp
+    // stays away from us, and the user only sees dead keys. Clicks and
+    // FlagsChanged still arrive, so this notices it without polling.
+    super::secure_input::observe(secure_input_enabled());
 
     // Skip events we injected ourselves.
     let tag = event.get_integer_value_field(EventField::EVENT_SOURCE_USER_DATA);

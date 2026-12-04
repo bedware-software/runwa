@@ -17,6 +17,8 @@ interface NativeAddon {
   setWorkspaceBackAndForth(enabled: boolean): void
   setOpenModuleCallback(cb: (moduleId: string) => void): void
   setShellCommandCallback(cb: (command: string) => void): void
+  setSecureInputCallback?(cb: (holderPid: number) => void): void
+  getSecureInputHolder?(): number
 }
 
 let addon: NativeAddon | null = null
@@ -147,4 +149,22 @@ export function setWorkspaceBackAndForth(enabled: boolean): void {
     return
   }
   mod.setWorkspaceBackAndForth(enabled)
+}
+
+/**
+ * Subscribe to macOS secure event input turning on (the holder's pid, or
+ * 0xFFFFFFFF when unknown) and off (0). Pushed from the hook thread on each
+ * flip — no polling. Returns false when the addon predates the export.
+ */
+export function setSecureInputCallback(cb: (holderPid: number) => void): boolean {
+  const mod = loadAddon()
+  if (typeof mod.setSecureInputCallback !== 'function') return false
+  mod.setSecureInputCallback(cb)
+  return true
+}
+
+/** Pid holding macOS secure event input right now; 0 when nobody does. */
+export function getSecureInputHolder(): number {
+  const mod = loadAddon()
+  return typeof mod.getSecureInputHolder === 'function' ? mod.getSecureInputHolder() : 0
 }
