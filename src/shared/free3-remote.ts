@@ -174,6 +174,18 @@ addKey('PageUp', 0x21, 'PageUp', 'PgUp')
 addKey('PageDown', 0x22, 'PageDown', 'PgDn')
 addKey('Pause', 0x13, 'Pause')
 addKey('ScrollLock', 0x91, 'ScrollLock')
+// Punctuation, by the key's place on a US keyboard. The backquote is left
+// out: the firmware turns its code into Shift+` (a tilde) by itself.
+addKey(';', 0xba, 'Semicolon')
+addKey('=', 0xbb, 'Equal')
+addKey(',', 0xbc, 'Comma')
+addKey('-', 0xbd, 'Minus')
+addKey('.', 0xbe, 'Period')
+addKey('/', 0xbf, 'Slash')
+addKey('[', 0xdb, 'BracketLeft')
+addKey('\\', 0xdc, 'Backslash')
+addKey(']', 0xdd, 'BracketRight')
+addKey("'", 0xde, 'Quote')
 
 export type Free3ComboParse =
   | {
@@ -186,10 +198,10 @@ export type Free3ComboParse =
   | { ok: false; error: string }
 
 /**
- * Read a key combination typed as an accelerator: `F13`, `Ctrl+Alt+F9`,
- * `shift+pagedown`, or modifiers alone: `RCtrl`, `Ctrl+Shift`. Case and
- * spaces do not matter. Typing is the point — F13–F24 cannot be pressed on a
- * keyboard to record them.
+ * Read a key combination written as an accelerator: `F13`, `Ctrl+Alt+F9`,
+ * `shift+pagedown`, or modifiers alone: `RCtrl`, `Ctrl+Shift`. Case, spaces
+ * and the order of the modifiers do not matter. This is the form the layout
+ * is stored in and the form the recorder in Settings hands over.
  */
 export function parseFree3Combo(text: string): Free3ComboParse {
   const tokens = text
@@ -220,6 +232,59 @@ export function parseFree3Combo(text: string): Free3ComboParse {
   }
   return { ok: true, combo: keys.map((k) => k.label).join('+'), keys }
 }
+
+// ---- Recording from the keyboard -------------------------------------------
+
+/**
+ * The modifier with this `KeyboardEvent.code`, by its label; null for any
+ * other key. The code names the physical key, so it tells left from right.
+ */
+export function free3ModifierOfCode(code: string): string | null {
+  return MODIFIERS.find((m) => m.name === code)?.label ?? null
+}
+
+/** `KeyboardEvent.code` of the keys whose code is not their label. */
+const CODE_LABELS: Record<string, string> = {
+  ArrowUp: 'Up',
+  ArrowDown: 'Down',
+  ArrowLeft: 'Left',
+  ArrowRight: 'Right',
+  Enter: 'Return',
+  NumpadEnter: 'Return',
+  Escape: 'Esc',
+  Semicolon: ';',
+  Equal: '=',
+  Comma: ',',
+  Minus: '-',
+  Period: '.',
+  Slash: '/',
+  BracketLeft: '[',
+  Backslash: '\\',
+  BracketRight: ']',
+  Quote: "'"
+}
+
+/**
+ * The key with this `KeyboardEvent.code`, by its label; null when the
+ * remote cannot send it. The code names the physical key, so the keyboard
+ * layout in use does not matter.
+ */
+export function free3KeyOfCode(code: string): string | null {
+  const plain = /^(?:Key([A-Z])|(?:Digit|Numpad)(\d))$/.exec(code)
+  const name = plain ? (plain[1] ?? plain[2]) : (CODE_LABELS[code] ?? code)
+  return KEYS[name.toLowerCase()]?.label ?? null
+}
+
+/**
+ * Keys to offer as buttons next to a recorder: F13–F24, which keyboards do
+ * not have, and the three keys a recorder uses itself to cancel and clear.
+ */
+export const FREE3_OFFERED_KEYS: readonly string[] = [
+  ...Array.from({ length: 12 }, (_, i) => `F${i + 13}`),
+  'Esc',
+  'Backspace',
+  'Delete'
+]
 
 // ---- Wire format -----------------------------------------------------------
 

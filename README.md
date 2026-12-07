@@ -208,7 +208,7 @@ Shows the active Ulanzi Studio profile in the notification strip when it changes
 
 Sets up the three buttons of a HanLinYue Free3 Bluetooth remote: the key or combination each one sends on a click, a double click and a hold. The remote stores the layout and sends it as a keyboard, so the keys work in any app and can be bound to anything in Runwa.
 
-- Combinations are typed: `F13`, `Ctrl+Alt+F9`, `Shift+PageDown`. `Ctrl`, `Alt`, `Shift` and `Super` are the left keys, `RCtrl`, `RAlt`, `RShift` and `RSuper` the right ones, and a modifier can be sent on its own. F13–F24 exist on no keyboard, so only the remote triggers what is bound to them.
+- Combinations are recorded: click a field and press the keys. Any key works, also a modifier on its own, and the left modifier is told from the right one (`LCtrl`, `RCtrl`). F13–F24 exist on no keyboard, so only the remote triggers what is bound to them; a field that is recording offers them as buttons.
 - *Write to device* sends the layout over a USB cable; Runwa finds the remote's port itself. An empty double click or hold switches that gesture off, so a button with only a click sends it at once; an empty click is not written, and the button keeps the click it has.
 - With the cable in, the page shows what the remote says about itself: model, firmware version, battery charge and Bluetooth address. It cannot report its layout: the table shows what this computer wrote last.
 - The layout applies over Bluetooth. While the cable is in, the remote sends Ctrl+C, Ctrl+V and Ctrl+X.

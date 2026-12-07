@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Button, InputField, Notice, Panel, PanelRow, SectionTitle } from '@bedware/ui'
+import { Button, Notice, Panel, PanelRow, SectionTitle } from '@bedware/ui'
 import {
   FREE3_BUTTONS,
   FREE3_GESTURES,
   FREE3_GESTURE_LABELS,
   FREE3_ID,
   FREE3_LAYOUT_KEY,
+  FREE3_OFFERED_KEYS,
+  free3KeyOfCode,
+  free3ModifierOfCode,
   parseFree3Combo,
   readFree3Layout,
   readFree3Written,
@@ -15,14 +18,41 @@ import {
   type Free3Status,
   type Free3WriteResult
 } from '@shared/free3-remote'
+import { formatKey } from '@/lib/hotkey-display'
 import { RefreshCw, Upload } from '@/lib/lucide-icons'
+import { IS_MAC } from '@/lib/platform'
 import { useSettingsStore } from '@/store/settings-store'
+import { HotkeyRecorder, type KeyCapture } from './HotkeyRecorder'
 import { useModuleLocked } from './module-lock'
 
 const GESTURE_HINTS: Record<Free3Gesture, string> = {
   click: 'One press.',
   double: 'A second press within 0.3 s.',
   long: 'Held for 0.4 s.'
+}
+
+/** Modifier labels of the layout -> the name of the key on this computer. */
+const MODIFIER_CAPS: Record<string, string> = IS_MAC
+  ? { Ctrl: 'Ctrl', Alt: 'Opt', Shift: 'Shift', Super: 'Cmd' }
+  : { Ctrl: 'Ctrl', Alt: 'Alt', Shift: 'Shift', Super: 'Win' }
+
+/**
+ * A key of the layout as it reads on a key cap. A modifier always shows its
+ * side — LCtrl, RCtrl — because the remote sends exactly that key.
+ */
+function keyCap(name: string): string {
+  if (name in MODIFIER_CAPS) return `L${MODIFIER_CAPS[name]}`
+  const right = name.startsWith('R') ? name.slice(1) : ''
+  if (right in MODIFIER_CAPS) return `R${MODIFIER_CAPS[right]}`
+  return formatKey(name)
+}
+
+/** The recorder takes any key here: the remote sends it, Runwa does not listen for it. */
+const CAPTURE: KeyCapture = {
+  modifier: free3ModifierOfCode,
+  key: free3KeyOfCode,
+  offered: FREE3_OFFERED_KEYS,
+  cap: keyCap
 }
 
 function readableError(error: unknown): string {
@@ -163,13 +193,12 @@ export function Free3RemoteSection() {
         title="Buttons"
         description={
           <>
-            Type a key or a combination: <span className="text-foreground">F13</span>,{' '}
-            <span className="text-foreground">Ctrl+Alt+F9</span>,{' '}
-            <span className="text-foreground">Shift+PageDown</span>. Ctrl, Alt, Shift and
-            Super are the left keys; put an R in front for the right one, and a modifier
-            can stand alone: <span className="text-foreground">RCtrl</span>. F13–F24 are a
-            good choice — no keyboard has them, so only the device can trigger what you
-            bind to them. A button with a double click waits 0.3 s before sending its click; one
+            Click a field and press a key or a combination. Any key will do, also a
+            modifier on its own: it is taken when you release it, and the left key is
+            told from the right one. F13–F24 are a good choice — no keyboard has them,
+            so only the device can trigger what you bind to them; while a field is
+            recording they are offered as buttons, with Esc, Backspace and Delete, which
+            the field uses itself. A button with a double click waits 0.3 s before sending its click; one
             with only a hold sends its click on release; one with neither sends it at
             once. Leave Double click or Hold empty to switch that gesture off. An empty
             Click is not written: the button keeps the click it has.
@@ -229,23 +258,18 @@ interface GestureRowProps {
 }
 
 function GestureRow({ button, gesture, combo, writtenCombo, onSave }: GestureRowProps) {
-  const [draft, setDraft] = useState(combo)
   const [error, setError] = useState<string | null>(null)
-  // Adopt saved values (another window, a reset) without fighting typing:
-  // the draft only commits on blur / Enter.
-  useEffect(() => {
-    setDraft(combo)
-    setError(null)
-  }, [combo])
+  useEffect(() => setError(null), [combo])
 
-  const commit = (): void => {
-    const parsed = parseFree3Combo(draft)
+  // The recorder hands over the keys in the order they were pressed; the
+  // parser checks them and puts them into the stored form.
+  const record = (pressed: string): void => {
+    const parsed = parseFree3Combo(pressed)
     if (!parsed.ok) {
       setError(parsed.error)
       return
     }
     setError(null)
-    setDraft(parsed.combo)
     if (parsed.combo !== combo) onSave(parsed.combo)
   }
 
@@ -258,22 +282,14 @@ function GestureRow({ button, gesture, combo, writtenCombo, onSave }: GestureRow
 
   return (
     <PanelRow title={label} description={description}>
-      <InputField data-vim-item={`free3:combo:${button}:${gesture}`}
-        type="text"
-        size="sm"
-        mono
-        invalid={error !== null}
-        value={draft}
-        placeholder={gesture === 'click' ? 'Not changed' : 'Off'}
-        onChange={(event) => setDraft(event.target.value)}
-        onBlur={commit}
-        onKeyDown={(event) => {
-          if (event.key === 'Enter') event.currentTarget.blur()
-        }}
-        aria-label={`${label} of button ${button}`}
-        spellCheck={false}
-        autoComplete="off"
-        boxClassName="w-56"
+      <HotkeyRecorder
+        value={combo}
+        onChange={record}
+        capture={CAPTURE}
+        emptyLabel={gesture === 'click' ? 'Not changed' : 'Off'}
+        vimItem={`free3:combo:${button}:${gesture}`}
+        label={`${label} of button ${button}`}
+        align="end"
       />
     </PanelRow>
   )
