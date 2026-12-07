@@ -10,7 +10,8 @@ import type { PaletteModule } from '../types'
  *
  * Service-kind module: no palette presence and nothing running in the
  * background. The table in Settings is Free3RemoteSection; writing to the
- * remote over its USB serial port is remote.ts, called over IPC.
+ * remote - over its USB serial port, or over Bluetooth - is remote.ts,
+ * called over IPC.
  */
 
 const MANIFEST: ModuleManifest = {
@@ -19,7 +20,7 @@ const MANIFEST: ModuleManifest = {
   icon: 'gamepad-2',
   kind: 'service',
   description:
-    'Choose what the three buttons of a HanLinYue Free3 remote control send on a click, a double click and a hold, and write it to the device over a USB cable.',
+    'Choose what the three buttons of a HanLinYue Free3 remote control send on a click, a double click and a hold, and write it to the device over a USB cable or, on Windows, over Bluetooth.',
   defaultEnabled: false,
   supportsDirectLaunch: false,
   // Free3RemoteSection renders both values; declaring them here keeps

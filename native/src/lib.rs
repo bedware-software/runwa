@@ -15,6 +15,11 @@ mod windows_impl;
 #[cfg(target_os = "windows")]
 mod route_win;
 
+#[cfg(target_os = "windows")]
+mod ble_win;
+
+mod ble;
+
 #[cfg(target_os = "macos")]
 mod macos;
 
@@ -682,4 +687,123 @@ pub fn list_net_interfaces() -> napi::Result<Vec<NetInterfaceInfo>> {
             "list_net_interfaces is Windows-only",
         ))
     }
+}
+
+/// One packet of a Bluetooth LE exchange (`ble_gatt_exchange`).
+#[napi(object)]
+pub struct BleGattStep {
+    /// The bytes to write.
+    pub data: napi::bindgen_prelude::Buffer,
+    /// How long to wait for the device's answer to this packet, in
+    /// milliseconds. Left out: no answer is expected.
+    pub reply_ms: Option<u32>,
+    /// The byte an answer ends with, e.g. 125 for `}`. Left out: the first
+    /// notification is the whole answer.
+    pub reply_end: Option<u32>,
+    /// Stop the exchange (status `no_answer`) when no answer to this packet
+    /// comes in time: what follows is not sent to a device that is silent.
+    pub reply_required: Option<bool>,
+    /// Pause after the packet (and its answer) before the next one.
+    pub pause_ms: Option<u32>,
+}
+
+#[napi(object)]
+pub struct BleGattRequest {
+    /// The device is the paired one whose name starts with this.
+    pub name_prefix: String,
+    /// 16-bit ids: the service, the characteristic to write to and the one
+    /// the device notifies on.
+    pub service: u32,
+    pub write: u32,
+    pub notify: u32,
+    pub steps: Vec<BleGattStep>,
+}
+
+/// One notification from the device.
+#[napi(object)]
+pub struct BleGattReply {
+    /// Index of the step it came after.
+    pub step: u32,
+    pub data: napi::bindgen_prelude::Buffer,
+}
+
+#[napi(object)]
+pub struct BleGattResult {
+    /// `ok` when every packet went out. Otherwise why not: `unsupported`
+    /// (not Windows), `not_paired`, `not_connected` (asleep, out of range or
+    /// connected to another computer), `no_service`, `too_long` (a packet is
+    /// longer than `max_write`; nothing was sent), `dropped` (the connection
+    /// went away in the middle; the packets before it were sent),
+    /// `no_answer` (a packet that requires an answer got none; the packets
+    /// after it were not sent), `failed` (see `detail`).
+    pub status: String,
+    /// Name of the device that was picked.
+    pub name: Option<String>,
+    /// The most bytes one packet can carry on this connection.
+    pub max_write: Option<u32>,
+    pub replies: Vec<BleGattReply>,
+    pub detail: Option<String>,
+}
+
+pub struct BleGattTask {
+    request: ble::Request,
+}
+
+impl napi::Task for BleGattTask {
+    type Output = ble::Outcome;
+    type JsValue = BleGattResult;
+
+    fn compute(&mut self) -> napi::Result<ble::Outcome> {
+        #[cfg(target_os = "windows")]
+        {
+            Ok(ble_win::run(&self.request))
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            let _ = &self.request;
+            Ok(ble::Outcome::stopped("unsupported", None))
+        }
+    }
+
+    fn resolve(&mut self, _env: napi::Env, output: ble::Outcome) -> napi::Result<BleGattResult> {
+        Ok(BleGattResult {
+            status: output.status.to_string(),
+            name: output.name,
+            max_write: output.max_write,
+            replies: output
+                .replies
+                .into_iter()
+                .map(|reply| BleGattReply { step: reply.step, data: reply.data.into() })
+                .collect(),
+            detail: output.detail,
+        })
+    }
+}
+
+/// One exchange with a paired Bluetooth LE device over a GATT service: the
+/// packets are written to one characteristic in order, and what the device
+/// notifies on the other comes back. Windows only; elsewhere the status is
+/// `unsupported`. The device is used only while the system holds a
+/// connection to it - nothing scans, pairs or waits. Runs on a worker
+/// thread: an exchange lasts as long as its pauses.
+#[napi]
+pub fn ble_gatt_exchange(request: BleGattRequest) -> napi::bindgen_prelude::AsyncTask<BleGattTask> {
+    let request = ble::Request {
+        name_prefix: request.name_prefix,
+        service: request.service as u16,
+        write: request.write as u16,
+        notify: request.notify as u16,
+        steps: request
+            .steps
+            .into_iter()
+            .map(|step| ble::Step {
+                data: step.data.to_vec(),
+                reply_ms: step.reply_ms.unwrap_or(0),
+                reply_end: step.reply_end.map(|byte| byte as u8),
+                reply_required: step.reply_required.unwrap_or(false),
+                pause_ms: step.pause_ms.unwrap_or(0),
+            })
+            .collect(),
+    };
+    napi::bindgen_prelude::AsyncTask::new(BleGattTask { request })
 }

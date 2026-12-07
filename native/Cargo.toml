@@ -57,6 +57,12 @@ windows = { version = "0.58", features = [
   "Win32_NetworkManagement_IpHelper",
   "Win32_NetworkManagement_Ndis",
   "Win32_Networking_WinSock",
+  # Bluetooth LE (WinRT) for ble_win.rs: a paired device, its GATT service,
+  # packets written and notifications read.
+  "Devices_Bluetooth_GenericAttributeProfile",
+  "Devices_Enumeration",
+  "Foundation_Collections",
+  "Storage_Streams",
 ] }
 # Ciantic/VirtualDesktopAccessor — the Rust crate tracks Windows 11's
 # undocumented IVirtualDesktopManagerInternal COM interface. Used by

@@ -5,8 +5,9 @@
  * The HanLinYue Free3 is a three-button Bluetooth remote. Each button has
  * three gestures (click, double click, hold) and the remote stores one key
  * combination per gesture; it then sends that combination as an ordinary
- * keyboard, over Bluetooth or USB. Settings are written over the remote's
- * USB serial port as JSON. Protocol and firmware notes: docs/free3-remote.md.
+ * keyboard, over Bluetooth or USB. Settings are written as JSON over the
+ * remote's USB serial port or its Bluetooth settings service. Protocol and
+ * firmware notes: docs/free3-remote.md.
  */
 
 export const FREE3_ID = 'free3-remote'
@@ -368,6 +369,40 @@ export function free3Frames(message: string): string[] {
   return frames
 }
 
+/** The remote assembles a message in a buffer of 1024 bytes. */
+const WHOLE_BYTES = 1023
+/** The packet size a cut message was sent with over Bluetooth and stored. */
+const BLE_CUT_BYTES = 55
+
+/**
+ * The packets to send a message over Bluetooth, where one write carries at
+ * most `limit` bytes (a few hundred on a normal connection).
+ *
+ * A message that fits goes whole, in one packet. The remote answers only a
+ * message that came whole, and a whole message cannot be spoiled by a
+ * button press: a press reads its setting into the same buffer the remote
+ * assembles a cut message in. A message that does not fit is cut as on
+ * USB, each packet - prefix included - within 55 bytes or `limit`,
+ * whichever is smaller.
+ */
+export function free3BleFrames(message: string, limit: number): string[] {
+  if (message.length <= Math.min(limit, WHOLE_BYTES)) return [message]
+  const size = Math.min(limit, BLE_CUT_BYTES)
+  // The prefix grows with the number of packets, so the count is tried upwards.
+  for (let total = 2; total < 1000; total++) {
+    const chunk = size - `S1[${total}/${total}]`.length
+    if (chunk < 1) break
+    const parts = Math.ceil(message.length / chunk)
+    if (parts <= total) {
+      return Array.from(
+        { length: parts },
+        (_, i) => `S1[${i + 1}/${parts}]` + message.slice(i * chunk, (i + 1) * chunk)
+      )
+    }
+  }
+  throw new Error('The Bluetooth connection carries too little in one packet.')
+}
+
 export interface Free3Setting {
   button: Free3Button
   gesture: Free3Gesture
@@ -417,10 +452,25 @@ export function free3LayoutSettings(layout: Free3Layout): {
 
 // ---- IPC results -----------------------------------------------------------
 
+/** How the remote is reached. The cable wins when both are there. */
+export type Free3Link = 'usb' | 'bluetooth'
+
+/**
+ * Why the remote is out of reach over Bluetooth: this system has no
+ * Bluetooth path yet (so far only Windows has one), the remote is not paired
+ * with this computer, or it is paired but not connected to it now - asleep,
+ * switched off or connected to another computer.
+ */
+export type Free3Away = 'unsupported' | 'not_paired' | 'not_connected'
+
 export interface Free3Status {
-  /** True when the remote is on a USB cable and answered on its serial port. */
+  /** True when the remote answered, on a USB cable or over Bluetooth. */
   connected: boolean
-  /** Serial port it was found on, e.g. `COM7`. */
+  /** How it answered. */
+  link?: Free3Link
+  /** When it is not connected: why Bluetooth did not reach it either. */
+  bluetooth?: Free3Away
+  /** Serial port it was found on, e.g. `COM7`; only on a cable. */
   port?: string
   /** Firmware version it reported, e.g. `V0.14`. */
   firmware?: string
@@ -430,13 +480,16 @@ export interface Free3Status {
   battery?: number
   /** Its Bluetooth address as it prints it, e.g. `AA-BB-CC-DD-EE-FF`. */
   address?: string
-  /** Why it could not be reached, when it is plugged in but did not answer. */
+  /** Why it could not be reached, when it is there but did not answer. */
   error?: string
 }
 
 export interface Free3WriteResult {
   /** How many gesture settings were sent. */
   written: number
-  port: string
+  /** How they were sent. */
+  link: Free3Link
+  /** The serial port, when they went over the cable. */
+  port?: string
   firmware: string
 }

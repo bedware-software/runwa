@@ -209,9 +209,9 @@ Shows the active Ulanzi Studio profile in the notification strip when it changes
 Sets up the three buttons of a HanLinYue Free3 Bluetooth remote: the key or combination each one sends on a click, a double click and a hold. The remote stores the layout and sends it as a keyboard, so the keys work in any app and can be bound to anything in Runwa.
 
 - Combinations are recorded: click a field and press the keys. Any key works, also a modifier on its own, and the left modifier is told from the right one (`LCtrl`, `RCtrl`). F13–F24 exist on no keyboard, so only the remote triggers what is bound to them; a field that is recording offers them as buttons.
-- *Write to device* sends the layout over a USB cable; Runwa finds the remote's port itself. An empty double click or hold switches that gesture off, so a button with only a click sends it at once; an empty click is not written, and the button keeps the click it has.
-- With the cable in, the page shows what the remote says about itself: model, firmware version, battery charge and Bluetooth address. It cannot report its layout: the table shows what this computer wrote last.
-- The layout applies over Bluetooth. While the cable is in, the remote sends Ctrl+C, Ctrl+V and Ctrl+X.
+- *Write to device* sends the layout over a USB cable, where Runwa finds the remote's port itself, or over Bluetooth when no cable is in. Bluetooth works on Windows so far: the remote has to be paired with the computer and awake. An empty double click or hold switches that gesture off, so a button with only a click sends it at once; an empty click is not written, and the button keeps the click it has.
+- While the remote is connected, by cable or over Bluetooth, the page shows what it says about itself: model, firmware version, battery charge and Bluetooth address. It cannot report its layout: the table shows what this computer wrote last.
+- The layout applies over Bluetooth; one written over Bluetooth applies from the next press. While the cable is in, the remote sends Ctrl+C, Ctrl+V and Ctrl+X.
 - Double click, hold and F13–F24 need the patched firmware in `tools/free3/fw`; stock firmware V0.14 runs only the click settings. Notes on the remote and its protocol: `docs/free3-remote.md`.
 
 ### Groq Transcription

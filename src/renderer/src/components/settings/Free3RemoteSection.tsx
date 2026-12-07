@@ -20,7 +20,7 @@ import {
 } from '@shared/free3-remote'
 import { formatKey } from '@/lib/hotkey-display'
 import { RefreshCw, Upload } from '@/lib/lucide-icons'
-import { IS_MAC } from '@/lib/platform'
+import { CURRENT_OS, IS_MAC } from '@/lib/platform'
 import { useSettingsStore } from '@/store/settings-store'
 import { HotkeyRecorder, type KeyCapture } from './HotkeyRecorder'
 import { useModuleLocked } from './module-lock'
@@ -67,9 +67,27 @@ function deviceSummary(status: Free3Status): string {
   if (status.model) parts.push(status.model)
   if (status.firmware) parts.push(`firmware ${status.firmware}`)
   if (status.battery !== undefined) parts.push(`battery ${status.battery}%`)
-  if (status.port) parts.push(`port ${status.port}`)
+  if (status.link === 'bluetooth') parts.push('over Bluetooth')
+  else if (status.port) parts.push(`port ${status.port}`)
   if (status.address) parts.push(`Bluetooth address ${status.address}`)
   return parts.join(' · ')
+}
+
+/** Runwa reaches the device over Bluetooth only on Windows so far. */
+const BLUETOOTH_WRITE = CURRENT_OS === 'windows'
+
+const DEVICE_NOTE =
+  'While the cable is in, the buttons do not follow the layout: the device sends Ctrl+C, Ctrl+V and Ctrl+X. The device cannot report its layout, so the table below shows what this computer wrote last, not what another computer may have written since.'
+
+/** What to do when the device is not there. */
+function absentHint(status: Free3Status): string {
+  if (status.bluetooth === 'not_connected') {
+    return 'Not connected. The device is paired with this computer but is not connected to it now: it is asleep, switched off or connected to another computer. Press a button on it and refresh, or plug it in with a USB cable.'
+  }
+  if (status.bluetooth === 'not_paired') {
+    return 'Not connected. Plug the device in with a USB cable, or pair it with this computer over Bluetooth.'
+  }
+  return 'Not connected. Plug the device in with a USB cable to write the layout.'
 }
 
 /** True when the saved value differs from what the remote got last. */
@@ -81,7 +99,8 @@ function isPending(gesture: Free3Gesture, combo: string, writtenCombo: string): 
 /**
  * Layout table for the Free3 Remote module: one key combination for each
  * button and gesture. The layout lives in the module config; "Write to
- * device" sends it over the USB cable. The remote cannot be read back, so
+ * device" sends it over the USB cable, or over Bluetooth when no cable is
+ * in (Windows only so far). The remote cannot be read back, so
  * the module also keeps the layout it wrote last and shows what differs.
  */
 export function Free3RemoteSection() {
@@ -105,8 +124,8 @@ export function Free3RemoteSection() {
     }
   }, [])
 
-  // Looking for the remote opens its serial port for a moment: not while
-  // the module is switched off.
+  // Looking for the remote opens its serial port for a moment, or asks it
+  // over Bluetooth: not while the module is switched off.
   useEffect(() => {
     if (!locked) void refresh()
   }, [refresh, locked])
@@ -127,6 +146,7 @@ export function Free3RemoteSection() {
       setStatus((seen) => ({
         ...(seen?.connected ? seen : {}),
         connected: true,
+        link: result.link,
         port: result.port,
         firmware: result.firmware
       }))
@@ -151,7 +171,11 @@ export function Free3RemoteSection() {
       <SectionTitle
         flush
         title="Device"
-        description="The layout is written over a USB cable and then used over Bluetooth. While the cable is in, the buttons do not follow the layout: the device sends Ctrl+C, Ctrl+V and Ctrl+X. The device cannot report its layout, so the table below shows what this computer wrote last, not what another computer may have written since."
+        description={
+          BLUETOOTH_WRITE
+            ? `The layout is written over Bluetooth while the device is connected to this computer, or over a USB cable. ${DEVICE_NOTE}`
+            : `The layout is written over a USB cable and then used over Bluetooth. ${DEVICE_NOTE}`
+        }
         side={
           <Button data-vim-item="free3:refresh"
             variant="ghost"
@@ -182,7 +206,7 @@ export function Free3RemoteSection() {
           <PanelRow title="Connected" description={deviceSummary(status)} />
         ) : (
           <PanelRow className="py-5 text-xs text-muted-foreground">
-            Not connected. Plug the device in with a USB cable to write the layout.
+            {absentHint(status)}
           </PanelRow>
         )}
       </Panel>
@@ -209,7 +233,11 @@ export function Free3RemoteSection() {
             variant="primary"
             disabled={writing}
             onClick={() => void write()}
-            title="Send the layout to the device over the USB cable"
+            title={
+              BLUETOOTH_WRITE
+                ? 'Send the layout to the device: over the USB cable when it is plugged in, otherwise over Bluetooth'
+                : 'Send the layout to the device over the USB cable'
+            }
             icon={<Upload size={12} />}
           >
             {writing ? 'Writing…' : pending > 0 ? `Write to device (${pending} new)` : 'Write to device'}
@@ -223,7 +251,9 @@ export function Free3RemoteSection() {
       )}
       {writeResult && !writeError && (
         <Notice tone="neutral" role="status">
-          The layout is in the device. Unplug the cable to use it over Bluetooth.
+          {writeResult.link === 'bluetooth'
+            ? 'The layout is in the device. The buttons follow it from the next press.'
+            : 'The layout is in the device. Unplug the cable to use it over Bluetooth.'}
         </Notice>
       )}
       {FREE3_BUTTONS.map((button) => (
