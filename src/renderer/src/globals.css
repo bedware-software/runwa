@@ -59,16 +59,13 @@ button, [role="button"], a, select, label[for], summary, [onclick] { cursor: poi
   #root { height: 100vh; display: flex; flex-direction: column; }
 }
 
-/* ── Transparent surfaces (Desktop Hint + hidden recorder) ──
+/* ── Transparent surface (Desktop Hint) ──
    Override the opaque body background applied in @layer base so the
-   hint window and the 1×1 recorder window don't
-   paint an ugly rectangle on top of the user's desktop. Outside of
+   hint window doesn't paint an ugly rectangle on top of the user's desktop. Outside of
    @layer base these rules win by normal cascade priority — no
    !important needed. */
 html[data-view="desktop-hint"],
-html[data-view="desktop-hint"] body,
-html[data-view="recorder"],
-html[data-view="recorder"] body {
+html[data-view="desktop-hint"] body {
   background: transparent;
 }
 html[data-view="desktop-hint"] body {

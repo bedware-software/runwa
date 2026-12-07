@@ -11,8 +11,7 @@
  *     `PrintScreen`, `NumLock` (can't be confused with typing)
  *
  * Modifier-only chords (`Ctrl+Super`, `Alt+Shift`, …) used to be
- * accepted for WhisperFlow-style push-to-talk, but they were too
- * easy to trigger accidentally — any synthetic chord from
+ * accepted, but they were too easy to trigger accidentally — any synthetic chord from
  * keyboard-remap that briefly held the same modifiers fired them
  * during the prefix window. They're no longer allowed.
  */

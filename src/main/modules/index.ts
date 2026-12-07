@@ -3,12 +3,10 @@ import { createWindowSwitcherModule } from './window-switcher'
 import { createAppSearchModule } from './app-search'
 import { createCommandPaletteModule } from './command-palette'
 import { createKeyboardRemapModule } from './keyboard-remap'
-import { createGroqSttModule } from './groq-stt'
 import { createHotstringsModule } from './hotstrings'
 import { createFlashcardsModule } from './flashcards'
 import { createUserCommandsModule } from './user-commands'
 import { createAutoDarkModeModule } from './auto-dark-mode'
-import { createUlanziModule } from './ulanzi'
 import { createFree3RemoteModule } from './free3-remote'
 import { createNotificationsModule } from './notifications'
 import { createRouteCheckModule } from './route-check'
@@ -22,8 +20,7 @@ import { createRouteCheckModule } from './route-check'
  * settings sidebar show. User-facing launchers first (app-search,
  * window-switcher, command-palette), then the background services
  * (keyboard-remap, hotstrings), then settings-only / hotkey utilities
- * (user-commands, auto-dark-mode, ulanzi, free3-remote, groq-stt,
- * notifications) in the
+ * (user-commands, auto-dark-mode, free3-remote, notifications) in the
  * Other group. Route Check is a palette tool and sits with Flashcards there.
  */
 export async function registerModules(): Promise<void> {
@@ -38,9 +35,7 @@ export async function registerModules(): Promise<void> {
   const routeCheck = createRouteCheckModule()
   const keyboardRemap = createKeyboardRemapModule()
   const hotstrings = createHotstringsModule()
-  const groqStt = createGroqSttModule()
   const autoDarkMode = createAutoDarkModeModule()
-  const ulanzi = createUlanziModule()
   const free3Remote = createFree3RemoteModule()
   const notificationsModule = createNotificationsModule()
 
@@ -53,9 +48,7 @@ export async function registerModules(): Promise<void> {
     keyboardRemap,
     hotstrings,
     autoDarkMode,
-    ulanzi,
     free3Remote,
-    groqStt,
     notificationsModule
   ].map((m) => ({
     id: m.manifest.id,
@@ -74,9 +67,7 @@ export async function registerModules(): Promise<void> {
   moduleRegistry.register(keyboardRemap)
   moduleRegistry.register(hotstrings)
   moduleRegistry.register(autoDarkMode)
-  moduleRegistry.register(ulanzi)
   moduleRegistry.register(free3Remote)
-  moduleRegistry.register(groqStt)
   moduleRegistry.register(notificationsModule)
   // Future: files, calculator, clipboard, web search, …
 }

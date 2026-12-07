@@ -31,7 +31,6 @@ import type {
   UserCommandDraftPayload,
   ExecuteResult,
   UpdateStatus,
-  UlanziProfilesView,
   WindowIgnoreRule,
   WindowIgnoreScope
 } from '@shared/types'
@@ -139,8 +138,6 @@ const api: ElectronAPI = {
   keyboardRemapRemoveFullscreenBypass: (processName: string): Promise<string[]> =>
     ipcRenderer.invoke('keyboard-remap:fullscreen-bypass:remove', processName),
 
-  ulanziListProfiles: (): Promise<UlanziProfilesView> =>
-    ipcRenderer.invoke('ulanzi:list-profiles'),
   free3RemoteStatus: (): Promise<Free3Status> => ipcRenderer.invoke('free3-remote:status'),
   free3RemoteWrite: (): Promise<Free3WriteResult> => ipcRenderer.invoke('free3-remote:write'),
   notificationsCliInfo: (): Promise<NotificationsCliInfo> =>
@@ -318,56 +315,6 @@ const api: ElectronAPI = {
 }
 
 contextBridge.exposeInMainWorld('electronAPI', api)
-
-/**
- * Separate bridge exposed *only* to the hidden recorder window. Kept
- * distinct from `electronAPI` so the palette / settings renderers can't
- * accidentally drive the microphone. Main gates messages by webContents.id
- * on the receiving end, so even if the palette sends these channels they'd
- * be ignored.
- */
-interface RecorderAPI {
-  signalReady: () => void
-  sendAudio: (requestId: number, data: Uint8Array, mimeType: string) => void
-  sendError: (requestId: number, message: string) => void
-  onStart: (cb: (payload: { requestId: number }) => void) => () => void
-  onStop: (cb: () => void) => () => void
-}
-
-const recorderApi: RecorderAPI = {
-  signalReady: () => {
-    ipcRenderer.send('groq-stt:recorder:ready')
-  },
-  sendAudio: (requestId, data, mimeType) => {
-    ipcRenderer.send('groq-stt:recorder:audio', { requestId, data, mimeType })
-  },
-  sendError: (requestId, message) => {
-    ipcRenderer.send('groq-stt:recorder:error', { requestId, message })
-  },
-  onStart: (cb) => {
-    const listener = (
-      _e: Electron.IpcRendererEvent,
-      payload: { requestId: number }
-    ): void => {
-      cb(payload)
-    }
-    ipcRenderer.on('groq-stt:recorder:start', listener)
-    return () => {
-      ipcRenderer.removeListener('groq-stt:recorder:start', listener)
-    }
-  },
-  onStop: (cb) => {
-    const listener = (): void => {
-      cb()
-    }
-    ipcRenderer.on('groq-stt:recorder:stop', listener)
-    return () => {
-      ipcRenderer.removeListener('groq-stt:recorder:stop', listener)
-    }
-  }
-}
-
-contextBridge.exposeInMainWorld('groqRecorder', recorderApi)
 
 /** Bridge for the shared, focusless Desktop Hint window. */
 interface DesktopHintAPI {

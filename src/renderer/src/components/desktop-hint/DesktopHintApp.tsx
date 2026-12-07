@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Toast } from '@bedware/ui'
 import type { DesktopHintPayload } from '@shared/types'
-import { Clipboard, Mic } from '@/lib/lucide-icons'
+import { Clipboard } from '@/lib/lucide-icons'
 import { cn } from '@/lib/utils'
 import { applyThemeFromSettings } from '@/lib/theme'
 
@@ -67,19 +67,11 @@ export function DesktopHintApp() {
         tone={payload.tone}
         title={payload.title}
         icon={
-          payload.icon === 'microphone' ? (
-            <Mic size={15} />
-          ) : payload.icon === 'clipboard' ? (
+          payload.icon === 'clipboard' ? (
             <Clipboard size={15} />
           ) : undefined
         }
-        state={
-          payload.icon === 'microphone'
-            ? 'recording'
-            : payload.icon === 'spinner'
-              ? 'waiting'
-              : undefined
-        }
+        state={payload.icon === 'spinner' ? 'waiting' : undefined}
         aria-live="polite"
       >
         {payload.message}

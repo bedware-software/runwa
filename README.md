@@ -81,7 +81,7 @@ An alias is a short string attached to one result. Typing it exactly runs that r
 
 ## Modules
 
-Modules are switched on and off in Settings. On a fresh install App Search, Window Switcher, Command Palette, User Commands, Flashcards, Route Check, Keyboard Remap, Auto Dark Mode and Notifications are on; Hotstrings, Ulanzi, Free3 Remote and Groq Transcription are off.
+Modules are switched on and off in Settings. On a fresh install App Search, Window Switcher, Command Palette, User Commands, Flashcards, Route Check, Keyboard Remap, Auto Dark Mode and Notifications are on; Hotstrings and Free3 Remote are off.
 
 ### App Search
 
@@ -196,14 +196,6 @@ Switches the Windows or macOS system appearance between light and dark, manually
 - *Toggle theme* in Command Palette switches the appearance and sets the mode to Manual; *Themes on schedule* sets it back to Scheduled and applies the theme for the current time.
 - Windows: optionally sets a solid desktop background colour for each theme.
 
-### Ulanzi
-
-Shows the active Ulanzi Studio profile in the notification strip when it changes, for decks without a screen. Profiles are read from Ulanzi Studio's own data; nothing is typed by hand.
-
-- Per-profile display: *Brief* (1.5 seconds), *Sticky* (until another profile becomes active), *Hidden*, or automatic.
-- Automatic means sticky for a profile that follows no app and brief for profiles bound to an app.
-- Each profile can be given a label shown instead of its name.
-
 ### Free3 Remote
 
 Sets up the three buttons of a HanLinYue Free3 Bluetooth remote: the key or combination each one sends on a click, a double click and a hold. The remote stores the layout and sends it as a keyboard, so the keys work in any app and can be bound to anything in Runwa.
@@ -214,26 +206,15 @@ Sets up the three buttons of a HanLinYue Free3 Bluetooth remote: the key or comb
 - The layout applies over Bluetooth; one written over Bluetooth applies from the next press. While the cable is in, the remote sends Ctrl+C, Ctrl+V and Ctrl+X.
 - Double click, hold and F13–F24 need the patched firmware in `tools/free3/fw`; stock firmware V0.14 runs only the click settings. Notes on the remote and its protocol: `docs/free3-remote.md`.
 
-### Groq Transcription
-
-Voice-to-text through Groq's Whisper API, driven by a hotkey only (default `Ctrl+Alt+Super+D`). The transcript is put on the clipboard and pasted into the focused window.
-
-- Modes: push-to-talk (hold the hotkey) or toggle (press to start, press to stop). Push-to-talk falls back to toggle when the native key hook is unavailable.
-- Models: Whisper Large v3 and Whisper Large v3 Turbo.
-- Language hint: Auto, English, Russian, German, Spanish or French.
-- Optional biasing prompt for names and jargon.
-- Requires a Groq API key, stored locally in the settings file.
-- The notification strip shows "Listening…" and "Transcribing…" while it works.
-
 ### Notifications
 
-A strip at the edge of the screen that every module reports through: the active Ulanzi profile, recording state, a reloaded config, a hotstring waiting on the clipboard. Scripts can show a message in it with the `runwa-notify` command.
+A strip at the edge of the screen that every module reports through: a reloaded config, a hotstring waiting on the clipboard, a theme switched on schedule. Scripts can show a message in it with the `runwa-notify` command.
 
 - Four looks: *Plate* (the default, a coloured plate), *Bar*, *Tag* and *Line*.
 - Six positions: bottom (the default), top and the four corners. The strip appears on the display the pointer is on.
 - Default duration for notifications that do not set their own: 2, 3, 4 (the default), 6 or 10 seconds.
 - The strip shows one notification at a time, the newest. When it expires, an earlier one that is still active returns.
-- Errors and update notices (Groq Transcription errors, "update ready") go to the system notification centre by default, or to the strip.
+- Errors and update notices ("update ready") go to the system notification centre by default, or to the strip.
 - Notifications sent from the console go to the strip (the default), the system notification centre, or both.
 - Turning the module off silences the strip, including ongoing statuses, and stops reading console notifications. Errors and update notices routed to the system notification centre still appear.
 - A *Test* button in settings shows a sample notification.

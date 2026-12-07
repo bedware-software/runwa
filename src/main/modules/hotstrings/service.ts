@@ -3,7 +3,7 @@ import {
   isUiohookAvailable,
   simulatePaste,
   uiohookBridge
-} from '../groq-stt/uiohook-bridge'
+} from '../../uiohook-bridge'
 import { notifications } from '../notifications/service'
 import { keycodeToChar } from './keymap'
 import {

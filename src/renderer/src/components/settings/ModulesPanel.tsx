@@ -13,7 +13,6 @@ import { FlashcardsLlmPromptSection } from './FlashcardsLlmPromptSection'
 import { PermissionSection } from './PermissionSection'
 import { UserCommandsSection } from './UserCommandsSection'
 import { AutoDarkModeSection } from './AutoDarkModeSection'
-import { UlanziSection } from './UlanziSection'
 import { Free3RemoteSection } from './Free3RemoteSection'
 import { WindowSwitcherIgnoreSection } from './WindowSwitcherIgnoreSection'
 import { ModuleLockContext } from './module-lock'
@@ -29,7 +28,7 @@ interface Props {
  * Modules whose config fields are edited by a purpose-built section below
  * instead of the generic field list.
  */
-const CUSTOM_CONFIG_MODULE_IDS = new Set(['auto-dark-mode', 'ulanzi', FREE3_ID])
+const CUSTOM_CONFIG_MODULE_IDS = new Set(['auto-dark-mode', FREE3_ID])
 
 /**
  * Chords from keyboard-rules.yaml whose `open_module` rule opens `moduleId`
@@ -212,8 +211,6 @@ export function ModulePanel({ moduleId }: Props) {
       {module.id === 'keyboard-remap' && <KeyboardRemapSection />}
 
       {module.id === 'auto-dark-mode' && <AutoDarkModeSection />}
-
-      {module.id === 'ulanzi' && <UlanziSection />}
 
       {module.id === FREE3_ID && <Free3RemoteSection />}
 

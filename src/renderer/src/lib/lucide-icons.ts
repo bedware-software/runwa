@@ -23,11 +23,9 @@ import Hash from 'lucide-react/icons/hash'
 import Info from 'lucide-react/icons/info'
 import Keyboard from 'lucide-react/icons/keyboard'
 import KeyboardOff from 'lucide-react/icons/keyboard-off'
-import Layers from 'lucide-react/icons/layers'
 import Library from 'lucide-react/icons/library'
 import Loader2 from 'lucide-react/icons/loader-circle'
 import Maximize2 from 'lucide-react/icons/maximize-2'
-import Mic from 'lucide-react/icons/mic'
 import Minimize2 from 'lucide-react/icons/minimize-2'
 import Moon from 'lucide-react/icons/moon'
 import Package from 'lucide-react/icons/package'
@@ -71,10 +69,8 @@ const ICONS_BY_HINT = {
   info: Info,
   keyboard: Keyboard,
   'keyboard-off': KeyboardOff,
-  layers: Layers,
   library: Library,
   'maximize-2': Maximize2,
-  mic: Mic,
   'minimize-2': Minimize2,
   moon: Moon,
   package: Package,
@@ -131,7 +127,6 @@ export {
   Info,
   Keyboard,
   Loader2,
-  Mic,
   Package,
   Pencil,
   Plus,

@@ -1,4 +1,4 @@
-import { app } from 'electron'
+import { app, session } from 'electron'
 import path from 'path'
 import { settingsStore } from './settings-store'
 import { moduleRegistry } from './modules/registry'
@@ -8,14 +8,12 @@ import { settingsWindow } from './settings-window'
 import { hotkeyManager } from './hotkey-manager'
 import { registerIpcHandlers, wireSettingsBroadcast } from './ipc/handlers'
 import { trayManager } from './tray'
-import { recorderWindow } from './modules/groq-stt/recorder-window'
 import { desktopHintWindow } from './desktop-hint-window'
 import { keyboardRemapService } from './modules/keyboard-remap/service'
 import { cleanupStaleCapsLockRemap } from './modules/keyboard-remap/hidutil'
 import { hotstringService } from './modules/hotstrings/service'
 import { HOTSTRINGS_RULES_KEY } from './modules/hotstrings'
 import { autoDarkModeService } from './modules/auto-dark-mode/service'
-import { ulanziService } from './modules/ulanzi/service'
 import { notifications } from './modules/notifications/service'
 import { flashcardsStore } from './modules/flashcards/store'
 import { userCommandsStore } from './modules/user-commands/store'
@@ -178,15 +176,15 @@ app.whenReady().then(async () => {
   // 3. Register all modules with the registry
   await registerModules()
 
-  // 4. Create (but don't show) the palette window
+  // 4. No renderer asks for a browser permission (camera, microphone,
+  //    notifications, clipboard…), so every request is refused.
+  session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) => {
+    callback(false)
+  })
+
+  // 5. Create (but don't show) the palette window
   paletteWindow.create()
 
-  // 5. Hidden recorder window — boots the MediaRecorder / getUserMedia
-  //    stack in the background so the first press of the Groq hotkey isn't
-  //    gated on a cold renderer init. No-op if the groq-stt module is
-  //    disabled — the window is cheap (1×1, never shown) and the mic only
-  //    opens on demand.
-  recorderWindow.init()
   // Pre-create the shared Desktop Hint window (hidden until needed) so the
   // first status or mode-change hint doesn't wait on a renderer cold boot.
   desktopHintWindow.init()
@@ -199,9 +197,6 @@ app.whenReady().then(async () => {
   // its Command Palette actions. Manual mode remains idle; Scheduled mode
   // reconciles immediately and then owns its local-time boundary timers.
   autoDarkModeService.start()
-  // Ulanzi watches Ulanzi Studio's log only while its module is enabled and
-  // follows the toggle live, like Auto Dark Mode.
-  ulanziService.start()
 
   // 6. IPC + settings broadcast
   registerIpcHandlers()
@@ -311,13 +306,6 @@ app.on('will-quit', () => {
     console.warn('[shutdown] hotkeyManager.dispose threw:', err)
   }
   try {
-    console.log('[shutdown] recorderWindow.dispose…')
-    recorderWindow.dispose()
-    console.log('[shutdown] recorderWindow.dispose OK')
-  } catch (err) {
-    console.warn('[shutdown] recorderWindow.dispose threw:', err)
-  }
-  try {
     console.log('[shutdown] keyboardRemapService.stop…')
     keyboardRemapService.stop()
     console.log('[shutdown] keyboardRemapService.stop OK')
@@ -340,11 +328,8 @@ app.on('will-quit', () => {
   }
   try {
     notifications.stop()
-    console.log('[shutdown] ulanziService.stop…')
-    ulanziService.stop()
-    console.log('[shutdown] ulanziService.stop OK')
   } catch (err) {
-    console.warn('[shutdown] ulanziService.stop threw:', err)
+    console.warn('[shutdown] notifications.stop threw:', err)
   }
   try {
     // Dispose the shared surface only after every service that can publish or
