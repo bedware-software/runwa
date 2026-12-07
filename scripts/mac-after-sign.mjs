@@ -72,7 +72,6 @@ export default async function afterSign(context) {
     )
     for (const entitlement of [
       'com.apple.security.cs.allow-jit',
-      'com.apple.security.device.audio-input',
       'com.apple.security.automation.apple-events'
     ]) {
       if (!entitlements.includes(`<key>${entitlement}</key>`)) {
