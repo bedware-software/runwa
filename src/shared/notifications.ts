@@ -54,7 +54,7 @@ export const CONSOLE_TARGET_ARGUMENTS: Record<string, ConsoleNotificationsTarget
   both: 'both'
 }
 
-export const NOTIFICATION_TONES =['neutral', 'error', 'success'] as const
+export const NOTIFICATION_TONES = ['neutral', 'error', 'success'] as const
 export type NotificationTone = (typeof NOTIFICATION_TONES)[number]
 
 /** Limits for anything that arrives from outside the app (`runwa-notify`). */
@@ -106,4 +106,79 @@ export interface NotificationsCliInfo {
   example: string
   /** Folder the command drops its request into. */
   inboxDir: string
+}
+
+/**
+ * Links a notification may open on click (`runwa-notify --open`, `--button`).
+ * The request comes from less-privileged code (the inbox folder), and Runwa
+ * often runs elevated on Windows, so a link is opened only for these schemes:
+ * web pages, mail and Claude's own `claude://` links. `file:`, `javascript:`
+ * and OS handler schemes (`ms-msdt:`, `search-ms:`…) are dropped.
+ */
+export const NOTIFICATION_LINK_SCHEMES = ['https:', 'http:', 'mailto:', 'claude:'] as const
+export const NOTIFICATION_LINK_MAX = 2048
+/** Buttons per notification; macOS shows the first and lists the rest under it. */
+export const NOTIFICATION_BUTTONS_MAX = 3
+export const NOTIFICATION_BUTTON_TEXT_MAX = 24
+
+/**
+ * A button on a notification. `open` is the link it opens; absent, the button
+ * only closes the notification.
+ */
+export interface NotificationButton {
+  text: string
+  open?: string
+}
+
+/** The link if it is one a notification may open, else undefined. */
+export function cleanNotificationLink(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined
+  const link = value.trim()
+  if (!link || link.length > NOTIFICATION_LINK_MAX) return undefined
+  // eslint-disable-next-line no-control-regex
+  if (/[\u0000-\u001F\u007F\s]/.test(link)) return undefined
+  try {
+    const url = new URL(link)
+    return (NOTIFICATION_LINK_SCHEMES as readonly string[]).includes(url.protocol)
+      ? link
+      : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * Buttons from a request file: the `--button` values as given, each
+ * `Text`, `Text=link` or `Text=` (split on the first `=`). `Text` opens the
+ * notification's own link (`--open`), `Text=link` opens that link, `Text=`
+ * only closes the notification. A button with an unusable link or no text is
+ * dropped; past NOTIFICATION_BUTTONS_MAX the rest are ignored.
+ */
+export function readNotificationButtons(
+  value: unknown,
+  defaultOpen: string | undefined
+): NotificationButton[] {
+  if (!Array.isArray(value)) return []
+  const buttons: NotificationButton[] = []
+  for (const item of value) {
+    if (buttons.length >= NOTIFICATION_BUTTONS_MAX) break
+    if (typeof item !== 'string') continue
+    const at = item.indexOf('=')
+    const rawText = at < 0 ? item : item.slice(0, at)
+    // eslint-disable-next-line no-control-regex
+    let text = rawText.replace(/[\u0000-\u001F\u007F]+/g, ' ').trim()
+    if (!text) continue
+    if (text.length > NOTIFICATION_BUTTON_TEXT_MAX) {
+      text = `${text.slice(0, NOTIFICATION_BUTTON_TEXT_MAX - 1).trimEnd()}…`
+    }
+    let open: string | undefined
+    if (at < 0) {
+      open = defaultOpen
+    } else if (item.slice(at + 1).trim() !== '') {
+      open = cleanNotificationLink(item.slice(at + 1))
+      if (!open) continue
+    }
+    buttons.push(open ? { text, open } : { text })
+  }
+  return buttons
 }

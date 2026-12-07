@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Button, InputField, Label, SectionTitle } from '@bedware/ui'
 import type { NotificationsCliInfo } from '@shared/notifications'
 import { Check, Clipboard } from '@/lib/lucide-icons'
+import { IS_MAC } from '@/lib/platform'
 
 /**
  * "From the console" block of the Notifications module: where the
@@ -41,7 +42,16 @@ export function NotificationsSection() {
             success), <span className="font-mono text-foreground">--source</span> and{' '}
             <span className="font-mono text-foreground">--to</span> (runwa, system, both)
             are optional. A later notification with the same source replaces the
-            earlier one.
+            earlier one.{' '}
+            <span className="font-mono text-foreground">--open</span> makes a click open a
+            link (https, http, mailto or claude://);{' '}
+            <span className="font-mono text-foreground">--button</span>, up to three times,
+            adds a button: <span className="font-mono text-foreground">"Text"</span> opens
+            the --open link, <span className="font-mono text-foreground">"Text=link"</span>{' '}
+            its own, <span className="font-mono text-foreground">"Text="</span> only closes.
+            {IS_MAC
+              ? ' In the system notification centre buttons show only when Runwa’s notification style is Alerts (System Settings → Notifications → Runwa).'
+              : ''}
           </>
         }
       />

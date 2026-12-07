@@ -314,6 +314,13 @@ export interface DesktopHintPayload {
   tone?: 'neutral' | 'error' | 'success'
   durationMs?: number
   /**
+   * The note does something when clicked (opens a link). Only the fact
+   * reaches the renderer; what it opens stays in main.
+   */
+  clickable?: boolean
+  /** Labels of the note's buttons, in order; a press is reported by index. */
+  buttons?: string[]
+  /**
    * Which of the design system's Toast looks to draw. Like `position`, filled
    * in by the window from the Notifications module's settings.
    */

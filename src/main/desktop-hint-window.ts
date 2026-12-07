@@ -25,10 +25,20 @@ const EDGE_MARGIN = 32
 /** Must match the padding in DesktopHintApp. */
 const SURFACE_INSET = 24
 
+/**
+ * Called when the user clicks a clickable note (`button` null) or one of its
+ * buttons (its index). The note is taken down right after.
+ */
+export type DesktopHintActivate = (button: number | null) => void
+
 interface DesktopHintEntry {
   payload: DesktopHintPayload
   hideTimer: NodeJS.Timeout | null
+  onActivate?: DesktopHintActivate
 }
+
+/** While the pointer is on a note, its expiry is put off by this much. */
+const HOVER_GRACE_MS = 1500
 
 class DesktopHintWindow {
   private window: BrowserWindow | null = null
@@ -47,6 +57,8 @@ class DesktopHintWindow {
    * muted shows up when the module is turned back on.
    */
   private muted = false
+  /** The pointer is on the surface of an interactive note. */
+  private hovered = false
   private position: NonNullable<DesktopHintPayload['position']> = 'bottom-center'
   private look: NonNullable<DesktopHintPayload['look']> = 'plate'
 
@@ -70,6 +82,9 @@ class DesktopHintWindow {
       hasShadow: false,
       transparent: true,
       alwaysOnTop: true,
+      // A note with a link or buttons takes the click that also brings the
+      // pointer in, instead of spending it on activating the window (macOS).
+      acceptFirstMouse: true,
       backgroundColor: '#00000000',
       webPreferences: {
         preload: path.join(__dirname, '../preload/index.js'),
@@ -85,7 +100,9 @@ class DesktopHintWindow {
       this.window.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
     }
     // The transparent margins around the surface should not create a dead
-    // patch over the user's current app.
+    // patch over the user's current app. Moves are still forwarded, so the
+    // renderer can say when the pointer is on an interactive note and the
+    // window takes clicks only then (see setPointerInside).
     this.window.setIgnoreMouseEvents(true, { forward: true })
 
     this.window.on('closed', () => {
@@ -114,8 +131,8 @@ class DesktopHintWindow {
    * duration starts once the renderer is ready, so a cold renderer never
    * consumes the hint's lifetime while it is still booting.
    */
-  show(payload: DesktopHintPayload): void {
-    const normalized = normalizePayload(payload)
+  show(payload: DesktopHintPayload, onActivate?: DesktopHintActivate): void {
+    const normalized = normalizePayload(payload, onActivate !== undefined)
     const previous = this.entries.get(normalized.source)
     if (previous?.hideTimer) clearTimeout(previous.hideTimer)
 
@@ -124,7 +141,8 @@ class DesktopHintWindow {
     this.entries.delete(normalized.source)
     const entry: DesktopHintEntry = {
       payload: normalized,
-      hideTimer: null
+      hideTimer: null,
+      ...(onActivate ? { onActivate } : {})
     }
     this.entries.set(normalized.source, entry)
 
@@ -213,12 +231,60 @@ class DesktopHintWindow {
       }
       this.showNewestOrHide()
     })
+
+    ipcMain.on('desktop-hint:pointer', (event, inside: unknown) => {
+      const win = this.getBrowserWindow()
+      if (!win || event.sender.id !== win.webContents.id) return
+      this.setPointerInside(inside === true)
+    })
+
+    ipcMain.on('desktop-hint:activate', (event, source: unknown, button: unknown) => {
+      const win = this.getBrowserWindow()
+      if (!win || event.sender.id !== win.webContents.id) return
+      // Only the note on screen can be clicked, and only as it was published.
+      if (typeof source !== 'string' || source !== this.currentSource) return
+      const entry = this.entries.get(source)
+      if (!entry?.onActivate) return
+      const buttons = entry.payload.buttons ?? []
+      let index: number | null
+      if (button === null) {
+        if (!entry.payload.clickable) return
+        index = null
+      } else if (Number.isInteger(button) && (button as number) >= 0 && (button as number) < buttons.length) {
+        index = button as number
+      } else {
+        return
+      }
+      this.hide(source)
+      try {
+        entry.onActivate(index)
+      } catch (err) {
+        console.warn('[desktop-hint] activate failed:', err)
+      }
+    })
+  }
+
+  /**
+   * The window takes the mouse only while the pointer is on an interactive
+   * note; everywhere else clicks fall through to the app underneath.
+   */
+  private setPointerInside(inside: boolean): void {
+    const current = this.currentSource ? this.entries.get(this.currentSource) : undefined
+    const interactive = !!current?.onActivate
+    const next = inside && interactive
+    if (next === this.hovered) return
+    this.hovered = next
+    const win = this.getBrowserWindow()
+    if (!win) return
+    if (next) win.setIgnoreMouseEvents(false)
+    else win.setIgnoreMouseEvents(true, { forward: true })
   }
 
   private applyPayload(payload: DesktopHintPayload): void {
     const win = this.getBrowserWindow()
     if (!win || this.muted) return
 
+    if (this.currentSource !== payload.source) this.setPointerInside(false)
     this.currentSource = payload.source
     win.webContents.send('desktop-hint:payload', {
       ...payload,
@@ -279,6 +345,12 @@ class DesktopHintWindow {
       // A source may have published a replacement since this timer was
       // created. Only expire the exact entry that owns this callback.
       if (this.entries.get(entry.payload.source) !== entry) return
+      // Not while the user is reaching for its button.
+      if (this.hovered && this.currentSource === entry.payload.source) {
+        entry.payload = { ...entry.payload, durationMs: HOVER_GRACE_MS }
+        this.startHideTimer(entry)
+        return
+      }
       this.entries.delete(entry.payload.source)
       if (this.currentSource === entry.payload.source) {
         this.currentSource = null
@@ -305,6 +377,7 @@ class DesktopHintWindow {
   }
 
   private hideWindow(): void {
+    this.setPointerInside(false)
     const win = this.getBrowserWindow()
     if (!win) return
     if (this.ready) {
@@ -314,7 +387,10 @@ class DesktopHintWindow {
   }
 }
 
-function normalizePayload(payload: DesktopHintPayload): DesktopHintPayload {
+function normalizePayload(
+  payload: DesktopHintPayload,
+  interactive: boolean
+): DesktopHintPayload {
   const source = payload.source.trim()
   const message = payload.message.trim()
   if (!source) throw new Error('Desktop Hint source must not be empty.')
@@ -328,6 +404,9 @@ function normalizePayload(payload: DesktopHintPayload): DesktopHintPayload {
       : undefined
 
   const title = payload.title?.trim()
+  const buttons = interactive
+    ? (payload.buttons ?? []).map((text) => text.trim()).filter(Boolean)
+    : []
 
   return {
     source,
@@ -335,7 +414,9 @@ function normalizePayload(payload: DesktopHintPayload): DesktopHintPayload {
     ...(title ? { title } : {}),
     ...(payload.icon ? { icon: payload.icon } : {}),
     ...(payload.tone && payload.tone !== 'neutral' ? { tone: payload.tone } : {}),
-    ...(durationMs !== undefined ? { durationMs } : {})
+    ...(durationMs !== undefined ? { durationMs } : {}),
+    ...(interactive && payload.clickable ? { clickable: true } : {}),
+    ...(buttons.length ? { buttons } : {})
   }
 }
 

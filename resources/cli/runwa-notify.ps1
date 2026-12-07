@@ -3,11 +3,18 @@
 #   runwa-notify --text "Finished" [--title "Build"] [--duration 4000]
 #                [--tone neutral|error|success] [--source build]
 #                [--to runwa|system|both]
+#                [--open URL] [--button TEXT[=URL]]...
 #
 # --text is required. --duration is in milliseconds. A later notification with
 # the same --source replaces the earlier one. --to picks the Runwa strip, the
 # system notification centre or both for this call; without it the setting in
 # the Notifications module decides.
+#
+# --open: a click on the notification opens URL (https, http, mailto or
+# claude://). --button, up to 3 times, adds a button: "TEXT" opens the --open
+# URL, "TEXT=URL" opens its own URL, "TEXT=" only closes the notification.
+# In the system notification centre the toast's clicks are opened by Windows
+# itself, not by Runwa.
 #
 # It only writes a small JSON file into %APPDATA%\Runwa\notify-inbox, which
 # Runwa watches (the Notifications module must be on). Nothing is launched, so
@@ -17,12 +24,18 @@
 
 $ErrorActionPreference = 'Stop'
 
-$known = @('title', 'text', 'duration', 'tone', 'source', 'to')
+$known = @('title', 'text', 'duration', 'tone', 'source', 'to', 'open', 'button')
 $values = @{}
+$buttons = New-Object System.Collections.Generic.List[string]
 for ($i = 0; $i -lt $args.Count; $i++) {
   $arg = [string]$args[$i]
   if ($arg -eq '--help' -or $arg -eq '-h') {
-    Write-Host 'usage: runwa-notify --text "..." [--title "..."] [--duration ms] [--tone neutral|error|success] [--source name] [--to runwa|system|both]'
+    Write-Host 'usage: runwa-notify --text "..." [--title "..."] [--duration ms] [--tone neutral|error|success] [--source name] [--to runwa|system|both] [--open URL] [--button TEXT[=URL]]...'
+    Write-Host ''
+    Write-Host '  --open URL           a click on the notification opens URL (https, http, mailto, claude)'
+    Write-Host '  --button TEXT        a button that opens the --open URL (up to 3)'
+    Write-Host '  --button TEXT=URL    a button that opens its own URL'
+    Write-Host '  --button TEXT=       a button that only closes the notification'
     exit 0
   }
   $name = $arg -replace '^--?', ''
@@ -35,7 +48,8 @@ for ($i = 0; $i -lt $args.Count; $i++) {
     exit 2
   }
   $i++
-  $values[$name] = [string]$args[$i]
+  if ($name -eq 'button') { $buttons.Add([string]$args[$i]) }
+  else { $values[$name] = [string]$args[$i] }
 }
 
 if (-not $values.ContainsKey('text') -or -not $values['text'].Trim()) {
@@ -62,6 +76,9 @@ if ($values.ContainsKey('duration')) {
   }
   $request['duration'] = $duration
 }
+
+if ($values.ContainsKey('open')) { $request['open'] = $values['open'] }
+if ($buttons.Count -gt 0) { $request['buttons'] = @($buttons.ToArray()) }
 
 $inbox = Join-Path $env:APPDATA 'Runwa\notify-inbox'
 if (-not (Test-Path -LiteralPath $inbox)) {

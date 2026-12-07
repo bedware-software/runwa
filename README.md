@@ -225,15 +225,20 @@ A strip at the edge of the screen that every module reports through: a reloaded 
 runwa-notify --text "Finished in 74 s" [--title "Build"] [--duration 4000]
              [--tone neutral|error|success] [--source build]
              [--to runwa|system|both]
+             [--open URL] [--button TEXT[=URL]]...
 ```
 
 - `--text` is required. `--duration` is in milliseconds.
 - A later notification with the same `--source` replaces the earlier one.
 - `--to` overrides the module's console setting for one call.
+- `--open URL`: a click on the notification opens the link. Only `https`, `http`, `mailto` and `claude://` links are opened; others are dropped.
+- `--button`, up to three times, adds a button: `"Text"` opens the `--open` link, `"Text=URL"` opens its own link, `"Text="` only closes the notification. In the strip the buttons sit under the text; while the pointer is on a note with a link or buttons it stays on screen.
+- macOS: buttons in the system notification centre show only when Runwa's notification style is *Alerts* (System Settings → Notifications → Runwa); the first button is shown and the rest are listed under it. Windows: the toast's clicks are opened by Windows itself, not by Runwa.
+- `--help` lists all options.
 - The command only writes a small JSON file into the `notify-inbox` folder inside Runwa's settings folder, which Runwa watches. Nothing is launched, so it works from a non-elevated shell while Runwa runs as administrator.
 - Runwa must be running with the Notifications module on.
 - It ships as `runwa-notify.cmd` on Windows and a `runwa-notify` shell script on macOS. It is not added to `PATH`; the module's settings show the full path and a ready-to-paste example, each with a Copy button.
-- Limits: title 80 characters and text 300 (longer ones are cut), duration between 1 and 30 seconds, source up to 40 characters from `A-Z a-z 0-9 _ . -`, at most 10 notifications per 10 seconds. A request file over 8 KB, one that does not parse, or one over the rate limit is dropped silently.
+- Limits: title 80 characters and text 300 (longer ones are cut), button text 24, a link 2048, duration between 1 and 30 seconds, source up to 40 characters from `A-Z a-z 0-9 _ . -`, at most 10 notifications per 10 seconds. A request file over 8 KB, one that does not parse, or one over the rate limit is dropped silently.
 
 ## Settings
 

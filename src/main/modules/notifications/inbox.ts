@@ -2,6 +2,7 @@ import { app } from 'electron'
 import fs from 'fs'
 import path from 'path'
 import {
+  cleanNotificationLink,
   CONSOLE_TARGET_ARGUMENTS,
   type ConsoleNotificationsTarget,
   NOTIFICATION_MAX_DURATION_MS,
@@ -9,7 +10,9 @@ import {
   NOTIFICATION_TEXT_MAX,
   NOTIFICATION_TITLE_MAX,
   NOTIFICATION_TONES,
-  type NotificationTone
+  type NotificationButton,
+  type NotificationTone,
+  readNotificationButtons
 } from '@shared/notifications'
 import type { DesktopHintPayload } from '@shared/types'
 
@@ -25,10 +28,12 @@ import type { DesktopHintPayload } from '@shared/types'
  * both can use a folder in the user's profile.
  *
  * That makes the folder an input from less-privileged code, so a file is
- * data and nothing else: two strings with length limits, a clamped number
- * and two values from fixed lists. Nothing in it is run, opened or rendered
- * as markup. Size, count and rate are capped, and whatever doesn't parse is
- * deleted without a word.
+ * data and nothing else: two strings with length limits, a clamped number,
+ * two values from fixed lists, and links with button labels. Nothing in it is
+ * run or rendered as markup; a link is opened only when the user clicks the
+ * notification or a button on it, and only for the schemes in
+ * NOTIFICATION_LINK_SCHEMES. Size, count and rate are capped, and whatever
+ * doesn't parse is deleted without a word.
  */
 
 const DIR_NAME = 'notify-inbox'
@@ -49,6 +54,10 @@ export type InboxRequest = Pick<
 > & {
   /** The command's `--to`; absent means "as the module is set". */
   target?: ConsoleNotificationsTarget
+  /** `--open`: what a click on the notification opens. */
+  open?: string
+  /** `--button`, in order. */
+  buttons?: NotificationButton[]
 }
 
 export class NotificationInbox {
@@ -192,10 +201,15 @@ function readRequest(file: string): InboxRequest | null {
         ? CONSOLE_TARGET_ARGUMENTS[record.to]
         : undefined
 
+    const open = cleanNotificationLink(record.open)
+    const buttons = readNotificationButtons(record.buttons, open)
+
     return {
       source,
       message,
       ...(target ? { target } : {}),
+      ...(open ? { open } : {}),
+      ...(buttons.length ? { buttons } : {}),
       ...(title ? { title } : {}),
       ...(tone ? { tone } : {}),
       ...(durationMs !== undefined ? { durationMs } : {})

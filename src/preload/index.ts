@@ -319,6 +319,10 @@ contextBridge.exposeInMainWorld('electronAPI', api)
 /** Bridge for the shared, focusless Desktop Hint window. */
 interface DesktopHintAPI {
   signalReady: () => void
+  /** The pointer entered or left the surface of the note. */
+  setPointerInside: (inside: boolean) => void
+  /** The note (button null) or one of its buttons was clicked. */
+  activate: (source: string, button: number | null) => void
   onPayload: (
     cb: (payload: DesktopHintPayload | null) => void
   ) => () => void
@@ -327,6 +331,12 @@ interface DesktopHintAPI {
 const desktopHintApi: DesktopHintAPI = {
   signalReady: () => {
     ipcRenderer.send('desktop-hint:ready')
+  },
+  setPointerInside: (inside) => {
+    ipcRenderer.send('desktop-hint:pointer', inside)
+  },
+  activate: (source, button) => {
+    ipcRenderer.send('desktop-hint:activate', source, button)
   },
   onPayload: (cb) => {
     const listener = (

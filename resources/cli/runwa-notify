@@ -4,30 +4,53 @@
 #   runwa-notify --text "Finished" [--title "Build"] [--duration 4000]
 #                [--tone neutral|error|success] [--source build]
 #                [--to runwa|system|both]
+#                [--open URL] [--button TEXT[=URL]]...
 #
 # --text is required. --duration is in milliseconds. A later notification with
 # the same --source replaces the earlier one. --to picks the Runwa strip, the
 # system notification centre or both for this call; without it the setting in
 # the Notifications module decides.
 #
+# --open: a click on the notification opens URL (https, http, mailto or
+# claude://). --button, up to 3 times, adds a button: "TEXT" opens the --open
+# URL, "TEXT=URL" opens its own URL, "TEXT=" only closes the notification.
+# In the system notification centre on macOS buttons show only when Runwa's
+# notification style is Alerts (System Settings > Notifications > Runwa); the
+# first one is shown and the rest are listed under it.
+#
 # It only writes a small JSON file into Runwa's notify-inbox folder, which
 # Runwa watches (the Notifications module must be on). Nothing is launched.
 
 set -eu
 
-usage='usage: runwa-notify --text "..." [--title "..."] [--duration ms] [--tone neutral|error|success] [--source name] [--to runwa|system|both]'
+usage='usage: runwa-notify --text "..." [--title "..."] [--duration ms] [--tone neutral|error|success] [--source name] [--to runwa|system|both] [--open URL] [--button TEXT[=URL]]...
+
+  --open URL           a click on the notification opens URL (https, http, mailto, claude)
+  --button TEXT        a button that opens the --open URL (up to 3)
+  --button TEXT=URL    a button that opens its own URL
+  --button TEXT=       a button that only closes the notification
+  macOS: buttons in the system notification centre need Runwa'"'"'s notification
+  style set to Alerts (System Settings > Notifications > Runwa).'
+
+# A JSON string: backslash and quote escaped, line breaks and tabs to spaces.
+json_string() {
+  printf '%s' "$1" | tr '\n\r\t' '   ' | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'
+}
+
 to=''
 title=''
 text=''
 duration=''
 tone=''
 source_name=''
+open_url=''
+buttons=''
 has_title=0
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
     -h|--help) echo "$usage"; exit 0 ;;
-    --title|--text|--duration|--tone|--source|--to)
+    --title|--text|--duration|--tone|--source|--to|--open|--button)
       if [ "$#" -lt 2 ]; then
         echo "runwa-notify: $1 needs a value" >&2
         exit 2
@@ -39,6 +62,11 @@ while [ "$#" -gt 0 ]; do
         --tone) tone=$2 ;;
         --source) source_name=$2 ;;
         --to) to=$2 ;;
+        --open) open_url=$2 ;;
+        --button)
+          if [ -z "$buttons" ]; then buttons="\"$(json_string "$2")\""
+          else buttons="$buttons,\"$(json_string "$2")\""; fi
+          ;;
       esac
       shift 2
       ;;
@@ -76,17 +104,14 @@ if [ ! -d "$inbox" ]; then
   exit 1
 fi
 
-# A JSON string: backslash and quote escaped, line breaks and tabs to spaces.
-json_string() {
-  printf '%s' "$1" | tr '\n\r\t' '   ' | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'
-}
-
 json="{\"text\":\"$(json_string "$text")\""
 if [ "$has_title" -eq 1 ]; then json="$json,\"title\":\"$(json_string "$title")\""; fi
 if [ -n "$tone" ]; then json="$json,\"tone\":\"$(json_string "$tone")\""; fi
 if [ -n "$source_name" ]; then json="$json,\"source\":\"$(json_string "$source_name")\""; fi
 if [ -n "$to" ]; then json="$json,\"to\":\"$to\""; fi
 if [ -n "$duration" ]; then json="$json,\"duration\":$duration"; fi
+if [ -n "$open_url" ]; then json="$json,\"open\":\"$(json_string "$open_url")\""; fi
+if [ -n "$buttons" ]; then json="$json,\"buttons\":[$buttons]"; fi
 json="$json}"
 
 # Written under a temporary name and renamed, so Runwa never reads half a file.

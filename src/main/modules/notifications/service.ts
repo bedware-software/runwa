@@ -1,7 +1,9 @@
-import { app, nativeImage, Notification } from 'electron'
+import { app, nativeImage, Notification, shell } from 'electron'
 import path from 'path'
 import type { DesktopHintPayload, Settings } from '@shared/types'
 import {
+  cleanNotificationLink,
+  type NotificationButton,
   NOTIFICATIONS_ID,
   readNotificationsConfig,
   type NotificationsConfig
@@ -9,6 +11,13 @@ import {
 import { desktopHintWindow } from '../../desktop-hint-window'
 import { settingsStore } from '../../settings-store'
 import { NotificationInbox } from './inbox'
+import { windowsToastXml } from './toast-xml'
+
+/** What a click does: `--open` and `--button` of `runwa-notify`. */
+export interface NotificationLinks {
+  open?: string
+  buttons?: NotificationButton[]
+}
 
 /** What a module passes to `notifications.show`. */
 export type NotificationRequest = Omit<DesktopHintPayload, 'position' | 'look'>
@@ -37,17 +46,29 @@ class NotificationsService {
   private started = false
   private enabled = true
   private config: NotificationsConfig = readNotificationsConfig(undefined)
-  private readonly inbox = new NotificationInbox(({ target, ...request }) => {
+  /**
+   * OS notifications with a click handler, held until they are done with:
+   * one that is garbage-collected stops reporting clicks (macOS).
+   */
+  private readonly live = new Set<Notification>()
+
+  private readonly inbox = new NotificationInbox(({ target, open, buttons, ...request }) => {
     // The command's --to wins over the module setting for that one call.
     const to = target ?? this.config.consoleNotifications
+    const links: NotificationLinks = { open, buttons }
     if (to !== 'os') {
-      this.show({
-        ...request,
-        durationMs: request.durationMs ?? this.config.defaultDurationMs
-      })
+      this.showWithLinks(
+        { ...request, durationMs: request.durationMs ?? this.config.defaultDurationMs },
+        links
+      )
     }
     if (to !== 'runwa') {
-      this.showInOsCentre(request.title ?? 'Runwa', request.message, request.tone === 'error')
+      this.showInOsCentre(
+        request.title ?? 'Runwa',
+        request.message,
+        request.tone === 'error',
+        links
+      )
     }
   })
 
@@ -74,6 +95,26 @@ class NotificationsService {
     // Published even while the module is off: the window keeps it muted, so
     // an ongoing status is there to show once the module is turned on.
     desktopHintWindow.show(request)
+  }
+
+  /**
+   * A note in the strip that opens `links.open` when clicked and carries
+   * `links.buttons`. A button without a link only closes the note.
+   */
+  private showWithLinks(request: NotificationRequest, links: NotificationLinks): void {
+    const buttons = links.buttons ?? []
+    if (!links.open && buttons.length === 0) {
+      this.show(request)
+      return
+    }
+    desktopHintWindow.show(
+      {
+        ...request,
+        clickable: !!links.open,
+        ...(buttons.length ? { buttons: buttons.map((button) => button.text) } : {})
+      },
+      (index) => openLink(index === null ? links.open : buttons[index]?.open)
+    )
   }
 
   /** Take down the note owned by `source`. */
@@ -108,19 +149,65 @@ class NotificationsService {
     this.showInOsCentre(note.title, note.body, note.urgency === 'critical')
   }
 
-  /** Critical ones make a sound; the rest arrive silently. */
-  private showInOsCentre(title: string, body: string, critical: boolean): void {
+  /**
+   * Critical ones make a sound; the rest arrive silently. With links, a click
+   * opens `links.open` and the buttons open theirs: on macOS through Electron's
+   * click and action events (buttons need Runwa's notification style set to
+   * Alerts; the first is shown, the rest are listed under it), on Windows as
+   * a toast whose clicks Windows opens itself (protocol activation), so the
+   * link never starts from an elevated Runwa.
+   */
+  private showInOsCentre(
+    title: string,
+    body: string,
+    critical: boolean,
+    links: NotificationLinks = {}
+  ): void {
     if (!Notification.isSupported()) {
       console.log(`[notifications] ${title}: ${body}`)
       return
     }
+    const buttons = links.buttons ?? []
+    const hasLinks = !!links.open || buttons.length > 0
     try {
-      new Notification({
+      if (hasLinks && process.platform === 'win32') {
+        new Notification({
+          toastXml: windowsToastXml({
+            title,
+            body,
+            silent: !critical,
+            open: links.open,
+            buttons
+          })
+        }).show()
+        return
+      }
+      const notification = new Notification({
         title,
         body,
         silent: !critical,
-        icon: getNotificationIcon()
-      }).show()
+        icon: getNotificationIcon(),
+        ...(process.platform === 'darwin' && buttons.length
+          ? { actions: buttons.map((button) => ({ type: 'button' as const, text: button.text })) }
+          : {})
+      })
+      if (hasLinks) {
+        const done = (): void => {
+          this.live.delete(notification)
+        }
+        notification.on('click', () => {
+          done()
+          openLink(links.open)
+        })
+        notification.on('action', (_event, index) => {
+          done()
+          openLink(buttons[index]?.open)
+        })
+        notification.on('close', done)
+        notification.on('failed', done)
+        this.live.add(notification)
+      }
+      notification.show()
     } catch (err) {
       console.warn('[notifications] OS notification failed:', err)
     }
@@ -142,6 +229,18 @@ class NotificationsService {
     if (this.enabled) this.inbox.start()
     else this.inbox.stop()
   }
+}
+
+/**
+ * Opens a link from a notification. Checked again here, not only in the
+ * inbox: this is the one place a link leaves Runwa.
+ */
+function openLink(link: string | undefined): void {
+  const safe = cleanNotificationLink(link)
+  if (!safe) return
+  shell.openExternal(safe).catch((err) => {
+    console.warn('[notifications] could not open the link:', err)
+  })
 }
 
 let notificationIcon: Electron.NativeImage | null = null
