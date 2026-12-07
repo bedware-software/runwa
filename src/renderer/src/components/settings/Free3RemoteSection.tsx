@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Button, Notice, Panel, PanelRow, SectionTitle } from '@bedware/ui'
+import { Badge, Button, Notice, Panel, PanelRow, SectionTitle } from '@bedware/ui'
 import {
   FREE3_BUTTONS,
   FREE3_GESTURES,
@@ -15,6 +15,7 @@ import {
   serializeFree3Layout,
   type Free3Button,
   type Free3Gesture,
+  type Free3Link,
   type Free3Status,
   type Free3WriteResult
 } from '@shared/free3-remote'
@@ -61,14 +62,16 @@ function readableError(error: unknown): string {
     'Something went wrong. Please try again.'
 }
 
+/** How the device is reached, as the badge of the connection row says it. */
+const LINK_NAMES: Record<Free3Link, string> = { usb: 'USB cable', bluetooth: 'Bluetooth' }
+
 /** One line of what the connected device says about itself. */
 function deviceSummary(status: Free3Status): string {
   const parts: string[] = []
   if (status.model) parts.push(status.model)
   if (status.firmware) parts.push(`firmware ${status.firmware}`)
   if (status.battery !== undefined) parts.push(`battery ${status.battery}%`)
-  if (status.link === 'bluetooth') parts.push('over Bluetooth')
-  else if (status.port) parts.push(`port ${status.port}`)
+  if (status.port) parts.push(`port ${status.port}`)
   if (status.address) parts.push(`Bluetooth address ${status.address}`)
   return parts.join(' · ')
 }
@@ -82,12 +85,23 @@ const DEVICE_NOTE =
 /** What to do when the device is not there. */
 function absentHint(status: Free3Status): string {
   if (status.bluetooth === 'not_connected') {
-    return 'Not connected. The device is paired with this computer but is not connected to it now: it is asleep, switched off or connected to another computer. Press a button on it and refresh, or plug it in with a USB cable.'
+    return 'The device is paired with this computer but is not connected to it now: it is asleep, switched off or connected to another computer. Press a button on it and refresh, or plug it in with a USB cable.'
   }
   if (status.bluetooth === 'not_paired') {
-    return 'Not connected. Plug the device in with a USB cable, or pair it with this computer over Bluetooth.'
+    return 'Plug the device in with a USB cable, or pair it with this computer over Bluetooth.'
   }
-  return 'Not connected. Plug the device in with a USB cable to write the layout.'
+  return 'Plug the device in with a USB cable.'
+}
+
+/** Which way "Write to device" will send the layout, as far as the last look at the device tells. */
+function writeHint(status: Free3Status | null): string {
+  if (status?.connected && status.link === 'bluetooth') {
+    return 'Write to device sends the table below over Bluetooth.'
+  }
+  if (status?.connected) return 'Write to device sends the table below over the USB cable.'
+  return BLUETOOTH_WRITE
+    ? 'Write to device looks for the device again, on the cable first and then over Bluetooth, and sends the table below.'
+    : 'Write to device looks for the device on the USB cable again and sends the table below.'
 }
 
 /** True when the saved value differs from what the remote got last. */
@@ -97,10 +111,12 @@ function isPending(gesture: Free3Gesture, combo: string, writtenCombo: string): 
 }
 
 /**
- * Layout table for the Free3 Remote module: one key combination for each
- * button and gesture. The layout lives in the module config; "Write to
- * device" sends it over the USB cable, or over Bluetooth when no cable is
- * in (Windows only so far). The remote cannot be read back, so
+ * Settings page of the Free3 Remote module, in two parts. "Device" is the
+ * remote itself: how it is connected - by cable or over Bluetooth - and
+ * "Write to device", which sends the layout that way (the cable when it is
+ * in, otherwise Bluetooth; Windows only so far). "Buttons" is the layout:
+ * one key combination for each button and gesture, kept in the module
+ * config. The remote cannot be read back, so
  * the module also keeps the layout it wrote last and shows what differs.
  */
 export function Free3RemoteSection() {
@@ -115,8 +131,9 @@ export function Free3RemoteSection() {
   const [writeError, setWriteError] = useState<string | null>(null)
   const [writeResult, setWriteResult] = useState<Free3WriteResult | null>(null)
 
-  const refresh = useCallback(async (): Promise<void> => {
-    setStatus(null)
+  // A quiet look keeps what is shown until the answer comes.
+  const refresh = useCallback(async (quiet = false): Promise<void> => {
+    if (!quiet) setStatus(null)
     try {
       setStatus(await window.electronAPI.free3RemoteStatus())
     } catch (err) {
@@ -152,6 +169,8 @@ export function Free3RemoteSection() {
       }))
     } catch (err) {
       setWriteError(readableError(err))
+      // The device may be gone: show how it is connected now.
+      void refresh(true)
     } finally {
       setWriting(false)
     }
@@ -173,7 +192,7 @@ export function Free3RemoteSection() {
         title="Device"
         description={
           BLUETOOTH_WRITE
-            ? `The layout is written over Bluetooth while the device is connected to this computer, or over a USB cable. ${DEVICE_NOTE}`
+            ? `The layout is written over Bluetooth while the device is connected to this computer, or over a USB cable; with both, the cable is used. ${DEVICE_NOTE}`
             : `The layout is written over a USB cable and then used over Bluetooth. ${DEVICE_NOTE}`
         }
         side={
@@ -203,13 +222,35 @@ export function Free3RemoteSection() {
             {status.error}
           </Notice>
         ) : status.connected ? (
-          <PanelRow title="Connected" description={deviceSummary(status)} />
-        ) : (
-          <PanelRow className="py-5 text-xs text-muted-foreground">
-            {absentHint(status)}
+          <PanelRow title="Connected" description={deviceSummary(status)}>
+            <Badge tone="accent">{LINK_NAMES[status.link ?? 'usb']}</Badge>
           </PanelRow>
+        ) : (
+          <PanelRow title="Not connected" description={absentHint(status)} />
         )}
+        <PanelRow title="Layout" description={writeHint(locked ? null : status)}>
+          <Button data-vim-item="free3:write"
+            variant="primary"
+            disabled={writing}
+            onClick={() => void write()}
+            icon={<Upload size={12} />}
+          >
+            {writing ? 'Writing…' : pending > 0 ? `Write to device (${pending} new)` : 'Write to device'}
+          </Button>
+        </PanelRow>
       </Panel>
+      {writeError && (
+        <Notice role="alert" tone="error">
+          {writeError}
+        </Notice>
+      )}
+      {writeResult && !writeError && (
+        <Notice tone="neutral" role="status">
+          {writeResult.link === 'bluetooth'
+            ? 'The layout is in the device, written over Bluetooth. The buttons follow it from the next press.'
+            : 'The layout is in the device, written over the USB cable. Unplug the cable to use it over Bluetooth.'}
+        </Notice>
+      )}
 
       <SectionTitle
         flush
@@ -228,34 +269,7 @@ export function Free3RemoteSection() {
             Click is not written: the button keeps the click it has.
           </>
         }
-        side={
-          <Button data-vim-item="free3:write"
-            variant="primary"
-            disabled={writing}
-            onClick={() => void write()}
-            title={
-              BLUETOOTH_WRITE
-                ? 'Send the layout to the device: over the USB cable when it is plugged in, otherwise over Bluetooth'
-                : 'Send the layout to the device over the USB cable'
-            }
-            icon={<Upload size={12} />}
-          >
-            {writing ? 'Writing…' : pending > 0 ? `Write to device (${pending} new)` : 'Write to device'}
-          </Button>
-        }
       />
-      {writeError && (
-        <Notice role="alert" tone="error">
-          {writeError}
-        </Notice>
-      )}
-      {writeResult && !writeError && (
-        <Notice tone="neutral" role="status">
-          {writeResult.link === 'bluetooth'
-            ? 'The layout is in the device. The buttons follow it from the next press.'
-            : 'The layout is in the device. Unplug the cable to use it over Bluetooth.'}
-        </Notice>
-      )}
       {FREE3_BUTTONS.map((button) => (
         <div key={button} className="flex flex-col gap-2">
           <SectionTitle flush level={2} className="mt-2" title={`Button ${button}`} />
