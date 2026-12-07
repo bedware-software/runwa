@@ -35,7 +35,7 @@ const MANIFEST: ModuleManifest = {
   icon: 'bell',
   kind: 'service',
   description:
-    'The strip where Runwa’s modules report what they are doing — the active Ulanzi profile, recording, a reloaded config — and where scripts can show a message.',
+    'The strip where Runwa’s modules report what they are doing — a reloaded config, a hotstring waiting on the clipboard — and where scripts can show a message.',
   defaultEnabled: true,
   supportsDirectLaunch: false,
   configFields: [
@@ -85,7 +85,7 @@ const MANIFEST: ModuleManifest = {
       key: NOTIFICATIONS_SYSTEM_KEY,
       label: 'Errors and update notices',
       description:
-        'Groq Transcription errors and “update ready”. In the strip they are silent while this module is off; the system notification centre shows them either way.',
+        'Notices such as “update ready”. In the strip they are silent while this module is off; the system notification centre shows them either way.',
       defaultValue: 'os',
       options: [
         { value: 'os', label: 'System notification centre' },

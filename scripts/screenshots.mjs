@@ -174,17 +174,17 @@ await frame('palette-window-switcher', { size: PALETTE, hash: 'palette', platfor
 await frame('palette-command-palette', { size: PALETTE, hash: 'palette' }, palette('command-palette'))
 
 // Settings
-const off = { disabled: ['groq-stt'] }
+const off = { disabled: ['hotstrings'] }
 await frame('settings-general', { size: SETTINGS, hash: 'settings', settings: off }, settingsPage())
 await frame(
   'settings-general-light',
   { size: SETTINGS, hash: 'settings', theme: 'light', settings: off },
   settingsPage()
 )
-// One frame per page, in sidebar order (Groq Transcription is the switched-off one below).
+// One frame per page, in sidebar order (Hotstrings is the switched-off one, as on a fresh install).
 for (const id of [
   'app-search', 'window-switcher', 'command-palette', 'keyboard-remap', 'hotstrings',
-  'user-commands', 'flashcards', 'auto-dark-mode', 'ulanzi', 'notifications'
+  'user-commands', 'flashcards', 'auto-dark-mode', 'notifications'
 ]) {
   await frame(
     `settings-${id}`,
@@ -194,7 +194,7 @@ for (const id of [
 }
 await frame(
   'settings-module-off',
-  { size: SETTINGS, hash: 'settings?tab=module:groq-stt', settings: off },
+  { size: SETTINGS, hash: 'settings?tab=module:hotstrings', settings: off },
   settingsPage()
 )
 // The light theme: white as it comes, and its other backgrounds.
@@ -211,7 +211,7 @@ await frame(
 )
 await frame(
   'settings-module-off-light',
-  { ...light, hash: 'settings?tab=module:groq-stt', settings: off },
+  { ...light, hash: 'settings?tab=module:hotstrings', settings: off },
   settingsPage()
 )
 for (const lightBackground of ['paper', 'soft', 'steel', 'stone']) {
@@ -240,11 +240,6 @@ await frame(
   toast({ source: 'cli:build', title: 'Build', message: 'Failed: 3 tests did not pass', tone: 'error', look: 'plate' })
 )
 await frame('toast-plate-success', hint, toast({ ...sample, tone: 'success', look: 'plate' }))
-await frame(
-  'toast-plate-recording',
-  hint,
-  toast({ source: 'groq-stt', message: 'Listening…', icon: 'microphone', look: 'plate' })
-)
 for (const look of ['plate', 'bar', 'tag', 'line']) {
   await frame(`toast-${look}-light`, { ...hint, theme: 'light' }, toast({ ...sample, look }))
 }

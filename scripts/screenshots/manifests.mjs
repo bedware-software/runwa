@@ -17,12 +17,10 @@ import { createWindowSwitcherModule } from './src/main/modules/window-switcher'
 import { createAppSearchModule } from './src/main/modules/app-search'
 import { createCommandPaletteModule } from './src/main/modules/command-palette'
 import { createKeyboardRemapModule } from './src/main/modules/keyboard-remap'
-import { createGroqSttModule } from './src/main/modules/groq-stt'
 import { createHotstringsModule } from './src/main/modules/hotstrings'
 import { createFlashcardsModule } from './src/main/modules/flashcards'
 import { createUserCommandsModule } from './src/main/modules/user-commands'
 import { createAutoDarkModeModule } from './src/main/modules/auto-dark-mode'
-import { createUlanziModule } from './src/main/modules/ulanzi'
 import { createNotificationsModule } from './src/main/modules/notifications'
 
 // Same order as registerModules() in src/main/modules/index.ts.
@@ -35,8 +33,6 @@ export function manifests() {
     createKeyboardRemapModule(),
     createHotstringsModule(),
     createAutoDarkModeModule(),
-    createUlanziModule(),
-    createGroqSttModule(),
     createNotificationsModule()
   ]
   const palette = createCommandPaletteModule(

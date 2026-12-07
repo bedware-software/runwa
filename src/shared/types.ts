@@ -99,7 +99,7 @@ export type ModuleConfigField =
  *    Search, Command Palette, future Files/Calculator/Clipboard…). Bound to
  *    a direct-launch hotkey that opens the palette into this module's view.
  *  - 'service': background utility with no palette surface (Keyboard Remap)
- *    or a hotkey-only trigger (Groq Transcription). Settings-sidebar-only —
+ *    or a hotkey-only trigger. Settings-sidebar-only —
  *    never opens a palette window.
  */
 export type ModuleKind = 'search' | 'service'
@@ -292,7 +292,7 @@ export type LightBackground = (typeof LIGHT_BACKGROUNDS)[number]
  * Keep this list deliberately small: these values cross the preload boundary
  * and are rendered by a fixed icon map rather than accepting arbitrary HTML.
  */
-export type DesktopHintIcon = 'clipboard' | 'microphone' | 'spinner'
+export type DesktopHintIcon = 'clipboard' | 'spinner'
 
 /**
  * Main → renderer payload for the small, always-on-top Desktop Hint.
@@ -442,23 +442,6 @@ export interface RunningAppSummary {
  * only the rows literally titled "ktalk". A rule with both fields empty would
  * hide everything and is rejected.
  */
-/** One profile read from Ulanzi Studio's own profile manifests. */
-export interface UlanziProfileSummary {
-  name: string
-  /**
-   * The app the profile follows: a bundle/exe path, `default` for the
-   * fallback profile, or null when it follows no app — which is what makes
-   * it a mode profile for `auto`.
-   */
-  app: string | null
-}
-
-export interface UlanziProfilesView {
-  /** False when Ulanzi Studio's data folder does not exist. */
-  installed: boolean
-  profiles: UlanziProfileSummary[]
-}
-
 export interface WindowIgnoreRule {
   id: string
   title: string
@@ -892,11 +875,6 @@ export interface ElectronAPI {
   keyboardRemapListFullscreenBypass: () => Promise<string[]>
   keyboardRemapRemoveFullscreenBypass: (processName: string) => Promise<string[]>
 
-  /**
-   * Ulanzi Studio's profiles, read from its own manifests, for the Ulanzi
-   * module's per-profile table. Settings-window only.
-   */
-  ulanziListProfiles: () => Promise<UlanziProfilesView>
   /**
    * Free3 Remote module: is the remote on a USB cable and answering, and
    * write the saved layout to it. Settings-window only.

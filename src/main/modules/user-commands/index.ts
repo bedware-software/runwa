@@ -87,8 +87,7 @@ export function createUserCommandsModule(): PaletteModule {
   return {
     manifest: MANIFEST,
 
-    handleDirectLaunch(event) {
-      if (event !== 'press') return
+    handleDirectLaunch() {
       // While the palette is up the foreground window is runwa itself, so
       // the app to check is the one the palette was opened over. (A second
       // press while our own search is up just closes it.)

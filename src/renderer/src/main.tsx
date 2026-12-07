@@ -4,7 +4,6 @@ import './globals.css'
 import { applyThemeFromSettings } from './lib/theme'
 import { PaletteApp } from './components/palette/PaletteApp'
 import { SettingsApp } from './components/settings/SettingsApp'
-import { RecorderApp } from './components/recorder/RecorderApp'
 import { DesktopHintApp } from './components/desktop-hint/DesktopHintApp'
 
 // Hash-based routing so one HTML file / one bundle serves every window.
@@ -15,11 +14,9 @@ const view = rawHash.split('?')[0]
 const Root =
   view === 'settings'
     ? SettingsApp
-    : view === 'recorder'
-      ? RecorderApp
-      : view === 'desktop-hint'
-        ? DesktopHintApp
-        : PaletteApp
+    : view === 'desktop-hint'
+      ? DesktopHintApp
+      : PaletteApp
 
 // Tag the root so globals.css can strip the default body background /
 // height for transparent surfaces like the Desktop Hint.

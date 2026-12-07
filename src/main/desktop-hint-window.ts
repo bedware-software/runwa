@@ -8,7 +8,7 @@ import { removeWindowBorder } from './modules/window-switcher/native'
  *
  * The renderer owns the Fluent-inspired surface; this class owns window
  * lifetime, display placement, source-aware dismissal, and optional
- * auto-hide. It intentionally lives outside any feature module so Groq,
+ * auto-hide. It intentionally lives outside any feature module so
  * Hotstrings, Auto Dark Mode, and future services can share one visual
  * language without depending on each other.
  */
@@ -137,8 +137,8 @@ class DesktopHintWindow {
 
   /**
    * Remove one source-owned hint. If it was visible, restore the newest
-   * remaining entry; late cleanup from Groq therefore cannot hide a newer
-   * Hotstrings or Auto Dark Mode hint. Omitting `source` clears every entry.
+   * remaining entry; late cleanup from one module therefore cannot hide
+   * another's newer hint. Omitting `source` clears every entry.
    */
   hide(source?: string): void {
     if (source === undefined) {

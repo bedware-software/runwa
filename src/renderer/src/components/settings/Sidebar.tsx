@@ -92,8 +92,7 @@ export function Sidebar({ current, onChange }: Props) {
             Files/Calculator/…). "Keyboard" groups the low-level input
             services (Keyboard Remap, Hotstrings) so users looking for
             one always find the other. "Other" is the remainder — any
-            background service that doesn't belong to Keyboard (Groq
-            Transcription today). Preserving registration order within
+            background service that doesn't belong to Keyboard. Preserving registration order within
             each group means adding a new module keeps its position
             predictable.
           */}

@@ -1,4 +1,4 @@
-import { acceleratorToKeyBinding, uiohookBridge } from '../groq-stt/uiohook-bridge'
+import { acceleratorToKeyBinding, uiohookBridge } from '../../uiohook-bridge'
 
 /**
  * Keystroke user commands — "press this chord in whatever app I was just in".

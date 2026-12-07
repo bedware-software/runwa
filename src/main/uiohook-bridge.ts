@@ -2,10 +2,10 @@ import { app, powerMonitor } from 'electron'
 import { createRequire } from 'module'
 
 /**
- * Thin wrapper around `uiohook-napi` that gives the hotkey manager keyup
- * events for push-to-talk bindings. Lazy-loaded so a missing native binary
- * (install failure, unsupported platform) degrades gracefully to press-only
- * via Electron's globalShortcut.
+ * Thin wrapper around `uiohook-napi`: the keystroke stream hotstrings match
+ * against, and synthetic keys (paste, backspaces, keystroke user commands).
+ * Lazy-loaded so a missing native binary (install failure, unsupported
+ * platform) only switches those features off.
  *
  * The whole module is optional — every function returns a boolean so the
  * caller can decide what to do when uiohook isn't available.
@@ -18,9 +18,8 @@ const nodeRequire = createRequire(typeof __filename !== 'undefined' ? __filename
 
 /**
  * Parsed Electron Accelerator. `key` is the uiohook hardware keycode for
- * the main (non-modifier) key. The boolean flags describe required
- * modifier state. Modifier-only chords (no main key) are no longer
- * accepted — see the comment in `acceleratorToKeyBinding`.
+ * the main (non-modifier) key. The boolean flags describe the modifiers
+ * held with it.
  */
 export interface KeyBinding {
   /** uiohook-napi keycode for the non-modifier key. */
@@ -57,17 +56,6 @@ let cachedModule: UiohookModule | null | undefined
 let loadError: Error | null = null
 let loadAttempted = false
 
-/** Reason the bridge couldn't register a hold-to-talk binding. Used by the
- *  hotkey manager to decide whether to log a separate user-visible message
- *  ("native hook missing") vs. a parser-level warning ("bad chord"). */
-export type UiohookUnavailableReason = 'not-installed' | 'parse-failed'
-
-/** Error message from the last failed require(). Empty string if uiohook
- *  loaded successfully or no load has been attempted yet. */
-export function getLoadErrorMessage(): string {
-  return loadError?.message ?? ''
-}
-
 function tryLoadUiohook(): UiohookModule | null {
   if (loadAttempted) return cachedModule ?? null
   loadAttempted = true
@@ -76,11 +64,9 @@ function tryLoadUiohook(): UiohookModule | null {
     // at runtime — if the user hasn't run `npm install` yet, or the prebuild
     // for their Electron ABI is missing, the rest of the app keeps working.
     cachedModule = nodeRequire('uiohook-napi') as UiohookModule
-    // Loud, one-line confirmation so the user can tell from the log
-    // whether hold-to-talk is actually wired up.
     // ASCII-only in log output so Windows consoles on non-UTF-8 codepages
     // (e.g. cp1251) don't mojibake the em dash.
-    console.log('[uiohook-bridge] uiohook-napi loaded - push-to-talk enabled')
+    console.log('[uiohook-bridge] uiohook-napi loaded')
     return cachedModule
   } catch (err) {
     loadError = err as Error
@@ -98,7 +84,7 @@ function tryLoadUiohook(): UiohookModule | null {
     // noise.
     console.error(
       '\n[uiohook-bridge] ================================================================\n' +
-        '[uiohook-bridge] uiohook-napi FAILED to load — push-to-talk will fall back to toggle.\n' +
+        '[uiohook-bridge] uiohook-napi FAILED to load - hotstrings and keystroke commands are off.\n' +
         '[uiohook-bridge] Reason:',
       loadError.message,
       `\n[uiohook-bridge] Fix: ${hint}\n` +
@@ -197,15 +183,7 @@ export function acceleratorToKeyBinding(accel: string): KeyBinding | null {
     keyToken = p
   }
 
-  if (!keyToken) {
-    // Modifier-only chords (no non-modifier key) used to be accepted
-    // for WhisperFlow-style push-to-talk. Removed: any synthetic
-    // chord with the same modifier prefix would trigger them in the
-    // microsecond window before the trailing keypress, which broke
-    // the keyboard-remap launcher chords (Space+W → Ctrl+Alt+Cmd+W
-    // would brush a `Ctrl+Alt` push-to-talk binding mid-emission).
-    return null
-  }
+  if (!keyToken) return null
   const key = keycodeFor(keyToken, mod)
   if (key == null) return null
   return { key, ctrl, alt, shift, meta }
@@ -213,8 +191,7 @@ export function acceleratorToKeyBinding(accel: string): KeyBinding | null {
 
 /**
  * Simulate Ctrl+V (or Cmd+V on macOS) into whichever window currently has
- * keyboard focus. Used for auto-paste after a transcription lands on the
- * clipboard. No-op when uiohook-napi isn't loaded — the caller should
+ * keyboard focus. Used by hotstrings to paste a replacement. No-op when uiohook-napi isn't loaded — the caller should
  * have already written to the clipboard, so the user can Ctrl+V manually
  * as a fallback.
  */
@@ -234,75 +211,13 @@ export function simulatePaste(): boolean {
 
 /**
  * Single dispatcher singleton. Starting/stopping `uIOhook` is a process-wide
- * operation, so multiple bindings share one listener pair that dispatches
- * by matching each event against every registered binding.
+ * operation, so every subscriber shares one keydown listener.
  */
-interface BindingEntry {
-  binding: KeyBinding
-  onPress: () => void
-  onRelease: () => void
-  /** True while the chord is currently held. Used as edge-trigger memory
-   *  to fire press/release exactly once per hold cycle. */
-  pressed: boolean
-  /** Whether the binding's main key is currently held. Updated on every
-   *  keydown/keyup of the binding's keycode so we can recompute the
-   *  chord state on modifier-only events too (e.g. chord broken by an
-   *  early Ctrl-up while the user is still holding the main key). */
-  mainKeyDown: boolean
-}
-
 class UiohookBridge {
-  private bindings: BindingEntry[] = []
   private rawKeydownSubscribers: Array<(e: UiohookKeyboardEvent) => void> = []
   private started = false
   private onKeyDown: ((e: UiohookKeyboardEvent) => void) | null = null
-  private onKeyUp: ((e: UiohookKeyboardEvent) => void) | null = null
   private sessionWatchInstalled = false
-
-  registerHoldToTalk(
-    binding: KeyBinding,
-    onPress: () => void,
-    onRelease: () => void
-  ): boolean {
-    const mod = tryLoadUiohook()
-    if (!mod) return false
-
-    this.bindings.push({
-      binding,
-      onPress,
-      onRelease,
-      pressed: false,
-      mainKeyDown: false
-    })
-    this.ensureStarted(mod)
-    return true
-  }
-
-  unregisterHoldToTalk(
-    binding: KeyBinding,
-    onPress: () => void,
-    onRelease: () => void
-  ): void {
-    const idx = this.bindings.findIndex(
-      (b) =>
-        b.binding === binding && b.onPress === onPress && b.onRelease === onRelease
-    )
-    if (idx >= 0) {
-      const entry = this.bindings[idx]
-      // If the key was still held when the binding was torn down, fire the
-      // release handler so downstream state (active recordings) isn't left
-      // dangling.
-      if (entry.pressed) {
-        try {
-          entry.onRelease()
-        } catch {
-          /* ignore */
-        }
-      }
-      this.bindings.splice(idx, 1)
-    }
-    this.stopIfIdle()
-  }
 
   /**
    * Subscribe to every raw keydown event (no chord filtering). Used by the
@@ -311,7 +226,7 @@ class UiohookBridge {
    *
    * Calls `ensureStarted` the first time a subscriber arrives and
    * `stopIfIdle` on the last unsubscribe, so uIOhook only runs while at
-   * least one consumer (binding OR raw subscriber) needs it.
+   * least one subscriber needs it.
    */
   subscribeKeystrokes(cb: (e: UiohookKeyboardEvent) => void): () => void {
     const mod = tryLoadUiohook()
@@ -374,10 +289,6 @@ class UiohookBridge {
   private ensureStarted(mod: UiohookModule): void {
     if (this.started) return
     this.onKeyDown = (e: UiohookKeyboardEvent): void => {
-      for (const entry of this.bindings) {
-        this.updateMainKey(entry, e, true)
-        this.recomputeChord(entry, e)
-      }
       // Snapshot the raw subscriber list so an in-handler unsubscribe
       // (e.g. hotstrings module ejecting itself on a disable) doesn't
       // mutate the array mid-iteration.
@@ -389,15 +300,8 @@ class UiohookBridge {
         }
       }
     }
-    this.onKeyUp = (e: UiohookKeyboardEvent): void => {
-      for (const entry of this.bindings) {
-        this.updateMainKey(entry, e, false)
-        this.recomputeChord(entry, e)
-      }
-    }
     try {
       mod.uIOhook.on('keydown', this.onKeyDown)
-      mod.uIOhook.on('keyup', this.onKeyUp)
       mod.uIOhook.start()
       this.started = true
       this.watchSessionChanges()
@@ -406,12 +310,10 @@ class UiohookBridge {
       // Tear down whatever did attach so we don't leak a half-started state.
       try {
         if (this.onKeyDown) mod.uIOhook.off('keydown', this.onKeyDown)
-        if (this.onKeyUp) mod.uIOhook.off('keyup', this.onKeyUp)
       } catch {
         /* ignore */
       }
       this.onKeyDown = null
-      this.onKeyUp = null
     }
   }
 
@@ -424,7 +326,7 @@ class UiohookBridge {
    * lock screen, after Ctrl+Alt+Del the Ctrl and Alt key-ups do. The mask
    * then says the key is still held, so every later keystroke arrives with
    * `metaKey` (or `ctrlKey` / `altKey`) set: hotstrings treat each one as a
-   * shortcut and never match, and chord bindings stop matching too.
+   * shortcut and never match.
    * libuiohook re-reads the real state (GetAsyncKeyState) only when it starts,
    * or when UIPI blocks it from the foreground window, which never happens
    * while Runwa runs elevated. So the hook is restarted on unlock and on
@@ -441,72 +343,14 @@ class UiohookBridge {
     else void app.whenReady().then(install)
   }
 
-  /** Stop and start uIOhook so libuiohook re-reads the modifier state. A
-   *  chord held across a lock can't still be held, so it is released first. */
+  /** Stop and start uIOhook so libuiohook re-reads the modifier state. */
   private restartHook(reason: string): void {
     if (!this.started) return
     const mod = tryLoadUiohook()
     if (!mod) return
-    for (const entry of this.bindings) {
-      entry.mainKeyDown = false
-      if (entry.pressed) {
-        entry.pressed = false
-        try {
-          entry.onRelease()
-        } catch (err) {
-          console.warn('[uiohook-bridge] onRelease threw:', err)
-        }
-      }
-    }
     this.stop()
     this.ensureStarted(mod)
     console.log(`[uiohook-bridge] hook restarted after ${reason} - modifier state re-read`)
-  }
-
-  /** Keep `mainKeyDown` in sync with physical state. */
-  private updateMainKey(
-    entry: BindingEntry,
-    e: UiohookKeyboardEvent,
-    isDown: boolean
-  ): void {
-    if (e.keycode === entry.binding.key) {
-      entry.mainKeyDown = isDown
-    }
-  }
-
-  /**
-   * Recompute whether the chord is currently "in effect" based on the
-   * event's modifier snapshot plus our tracked main-key state. Fire
-   * onPress / onRelease on transitions only.
-   *
-   * `inChord` = modifiers match exactly AND the binding's main key is
-   * held. Strict modifier match: if the user binds Ctrl+F13, a stray
-   * Shift press breaks the chord. Keeps the hotkey feel predictable
-   * and avoids accidental triggers.
-   */
-  private recomputeChord(entry: BindingEntry, e: UiohookKeyboardEvent): void {
-    const b = entry.binding
-    const modsOk =
-      b.ctrl === e.ctrlKey &&
-      b.alt === e.altKey &&
-      b.shift === e.shiftKey &&
-      b.meta === e.metaKey
-    const inChord = modsOk && entry.mainKeyDown
-    if (inChord && !entry.pressed) {
-      entry.pressed = true
-      try {
-        entry.onPress()
-      } catch (err) {
-        console.warn('[uiohook-bridge] onPress threw:', err)
-      }
-    } else if (!inChord && entry.pressed) {
-      entry.pressed = false
-      try {
-        entry.onRelease()
-      } catch (err) {
-        console.warn('[uiohook-bridge] onRelease threw:', err)
-      }
-    }
   }
 
   private stop(): void {
@@ -515,26 +359,22 @@ class UiohookBridge {
     if (!mod) return
     try {
       if (this.onKeyDown) mod.uIOhook.off('keydown', this.onKeyDown)
-      if (this.onKeyUp) mod.uIOhook.off('keyup', this.onKeyUp)
       mod.uIOhook.stop()
     } catch (err) {
       console.warn('[uiohook-bridge] stop failed:', err)
     }
     this.onKeyDown = null
-    this.onKeyUp = null
     this.started = false
   }
 
-  /** Tear uIOhook down once nothing needs it anymore — no bindings AND no
-   *  raw keystroke subscribers. Called from every unregister path. */
+  /** Tear uIOhook down once no keystroke subscriber is left. */
   private stopIfIdle(): void {
-    if (this.bindings.length === 0 && this.rawKeydownSubscribers.length === 0) {
+    if (this.rawKeydownSubscribers.length === 0) {
       this.stop()
     }
   }
 
   dispose(): void {
-    this.bindings = []
     this.rawKeydownSubscribers = []
     this.stop()
   }

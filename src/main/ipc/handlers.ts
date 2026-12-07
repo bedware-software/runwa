@@ -48,7 +48,6 @@ import { userCommandsStore } from '../modules/user-commands/store'
 import { fullscreenBypassStore } from '../modules/keyboard-remap/fullscreen-bypass-store'
 import { windowIgnoreStore } from '../modules/window-switcher/ignore-store'
 import { qualityFromAnswer } from '../modules/flashcards/srs'
-import { listUlanziProfiles } from '../modules/ulanzi/profiles'
 import { free3Status, free3Write } from '../modules/free3-remote/remote'
 import { notificationsCliInfo } from '../modules/notifications'
 import { checkForUpdatesNow, getUpdateStatus, installUpdateNow } from '../auto-update'
@@ -66,7 +65,7 @@ import {
 
 /**
  * Every BrowserWindow loads the same preload bundle, so capability checks
- * belong in main as well as in the renderer UI. A compromised recorder or
+ * belong in main as well as in the renderer UI. A compromised
  * Desktop Hint renderer must not be able to save an arbitrary shell action
  * and then ask the module registry to execute it.
  */
@@ -461,11 +460,6 @@ export function registerIpcHandlers(): void {
     }
   )
 
-  ipcMain.handle('ulanzi:list-profiles', async (event) => {
-    assertSenderWindow(event, settingsWindow.getBrowserWindow(), 'Ulanzi profiles')
-    return listUlanziProfiles()
-  })
-
   ipcMain.handle('free3-remote:status', async (event) => {
     assertSenderWindow(event, settingsWindow.getBrowserWindow(), 'Free3 remote status')
     return free3Status()
@@ -483,7 +477,7 @@ export function registerIpcHandlers(): void {
 
   // Copy buttons in Settings. Through main because `navigator.clipboard` in a
   // renderer asks for a permission, and the session's permission handler
-  // (recorder-window.ts) grants nothing but the recorder's microphone.
+  // (main/index.ts) refuses every request.
   ipcMain.handle('clipboard:write-text', async (event, text: unknown) => {
     assertSenderWindow(event, settingsWindow.getBrowserWindow(), 'Copy')
     if (typeof text !== 'string' || text.length > 4096) throw new Error('Copy: bad text')

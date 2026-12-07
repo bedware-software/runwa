@@ -213,15 +213,6 @@ export function fixtures({ version, platform = 'windows' }) {
           }
         ]
       },
-      ulanziListProfiles: {
-        installed: true,
-        profiles: [
-          { name: 'Default', app: 'default' },
-          { name: 'Editor', app: 'idea64.exe' },
-          { name: 'Browser', app: 'Vimperium.exe' },
-          { name: 'Dictation', app: null }
-        ]
-      },
       notificationsCliInfo: {
         commandPath: `${HOME}\\AppData\\Local\\Programs\\Runwa\\resources\\cli\\runwa-notify.cmd`,
         example: `& "${HOME}\\AppData\\Local\\Programs\\Runwa\\resources\\cli\\runwa-notify.cmd" --title "Build" --text "Finished in 74 s"`,
