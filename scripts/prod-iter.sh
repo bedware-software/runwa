@@ -40,6 +40,16 @@ esac
 # and after the build has deleted the addon's generated bindings. Refuse it now.
 node scripts/check-rust-version.mjs || die "the Rust toolchain cannot build native/, see above"
 
+# electron-builder packs node_modules as it finds it: a dependency package-lock.json has and
+# node_modules lacks (a pull that added one, no npm install since) ships missing, with only a
+# warning. That is how 0.1.209 reached /Applications without serialport (2026-12-05). Bring
+# node_modules up to the lockfile first; scripts/after-pack.mjs still fails the build if
+# app.asar comes out short.
+if ! node scripts/check-packaged-deps.mjs; then
+  print "Running npm install"
+  npm install --no-audit --no-fund || die "npm install failed"
+fi
+
 step "1/8 Commit"
 old_version=$(pkg_version)
 if [[ -z $(git status --porcelain) ]]; then

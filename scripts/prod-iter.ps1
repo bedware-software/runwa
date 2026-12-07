@@ -143,6 +143,18 @@ try {
   if ($LASTEXITCODE -ne 0) { throw $rustCheck }
   Write-Host $rustCheck
 
+  # electron-builder packs node_modules as it finds it: a dependency package-lock.json has
+  # and node_modules lacks (a pull that added one, no npm install since) ships missing, with
+  # only a warning. Bring node_modules up to the lockfile first; scripts/after-pack.mjs
+  # still fails the build if app.asar comes out short.
+  $depsCheck = & { $ErrorActionPreference = 'Continue'; node scripts/check-packaged-deps.mjs 2>&1 }
+  if ($LASTEXITCODE -ne 0) {
+    Write-Host (($depsCheck | ForEach-Object { "$_" }) -join ' ')
+    Write-Host 'Running npm install'
+    & { $ErrorActionPreference = 'Continue'; npm install --no-audit --no-fund 2>&1 } | ForEach-Object { Write-Host "$_" }
+    if ($LASTEXITCODE -ne 0) { throw 'npm install failed' }
+  }
+
   Step '1/7 Commit'
   $oldVersion = Get-PkgVersion
   $status = git status --porcelain
