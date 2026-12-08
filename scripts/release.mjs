@@ -64,7 +64,8 @@ if (dryRun) {
   if (git('diff', '--cached', '--name-only')) fail('changes are staged. Commit or unstage them first.')
   console.log('Taking the Feature tour screenshots...')
   try {
-    execFileSync('npm', ['run', 'screenshots'], { stdio: 'inherit' })
+    // npm is npm.cmd on Windows, which Node runs only through a shell.
+    execFileSync('npm', ['run', 'screenshots'], { stdio: 'inherit', shell: process.platform === 'win32' })
   } catch {
     fail('the screenshots failed, nothing tagged')
   }
