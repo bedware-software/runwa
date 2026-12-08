@@ -16,6 +16,7 @@ import {
 } from './recency'
 import { focusContext } from '../../focus-context'
 import { paletteWindow } from '../../palette-window'
+import { settingsWindow } from '../../settings-window'
 import {
   getIconDataUrlSync,
   getWindowIconDataUrl,
@@ -80,6 +81,24 @@ function isFocusAction(a: unknown): a is FocusAction {
     'nativeId' in a &&
     typeof (a as { nativeId: unknown }).nativeId === 'string'
   )
+}
+
+/**
+ * Runwa's own windows are left out of the list — the palette the switcher
+ * runs in, the notification strip — except Settings, a window like any other
+ * that one switches to and from. Told apart by its HWND on Windows; on macOS,
+ * where a window's id is the CGWindowID and Electron gives no way to it, by
+ * its title.
+ */
+function ownWindowToList(): (w: NativeWindow) => boolean {
+  const win = settingsWindow.getBrowserWindow()
+  if (!win) return () => false
+  if (process.platform === 'win32') {
+    const hwnd = win.getNativeWindowHandle().readBigUInt64LE(0).toString()
+    return (w) => w.id === hwnd
+  }
+  const title = win.getTitle()
+  return (w) => w.title === title
 }
 
 export function createWindowSwitcherModule(): PaletteModule {
@@ -168,8 +187,9 @@ export function createWindowSwitcherModule(): PaletteModule {
 
       const seen = new Set<string>()
       const listed = listWindowsCached(currentDesktopOnly, hideSystemWindows)
+      const keepOwn = ownWindowToList()
       const all = (orderByRecency ? sortByRecency(listed) : listed)
-        .filter((w) => w.pid !== ownPid)
+        .filter((w) => w.pid !== ownPid || keepOwn(w))
         .map((w) => {
           const trimmed = w.title.trim()
           const title = trimmed || w.processName

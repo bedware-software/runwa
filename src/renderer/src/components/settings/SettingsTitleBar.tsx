@@ -25,7 +25,7 @@ function detectMac(): boolean {
  * right for the Windows/Linux titleBarOverlay min/max/close strip.
  *
  * Height is 48px (h-12) with a 1px bottom border. The Windows titleBarOverlay
- * is sized to 47px — intentionally 1px shorter than the toolbar — so the
+ * is 46px (OVERLAY_HEIGHT in main/settings-window.ts), shorter than the toolbar, so the
  * bottom border runs full width, visible even under the min/max/close strip.
  * box-sizing: border-box means h-12 is 47px content + 1px border inside 48.
  */

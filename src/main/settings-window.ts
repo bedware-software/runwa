@@ -1,4 +1,4 @@
-import { app, BrowserWindow, nativeTheme } from 'electron'
+import { app, BrowserWindow, nativeTheme, screen } from 'electron'
 import path from 'path'
 import { settingsStore } from './settings-store'
 import { removeWindowBorder } from './modules/window-switcher/native'
@@ -6,7 +6,8 @@ import {
   DEFAULT_SETTINGS,
   type LightBackground,
   type Settings,
-  type SettingsTabId
+  type SettingsTabId,
+  type SettingsWindowBounds
 } from '@shared/types'
 
 // Windows takes the plate (.ico, no macOS tile) for the window and taskbar icon.
@@ -33,6 +34,36 @@ const LIGHT_CHROME: Record<LightBackground, { bg: string; fg: string }> = {
   soft: { bg: '#f4f1e8', fg: '#1a1a18' },
   steel: { bg: '#edf0f4', fg: '#171a1f' },
   stone: { bg: '#cfd1d4', fg: '#111111' }
+}
+
+/**
+ * Height of the Windows min/max/close strip: under the 48px title bar
+ * (SettingsTitleBar), so the bar's bottom border runs under the buttons too.
+ * One value for creating the window and for re-tinting it on a theme change —
+ * the re-tint used to pass 48 and covered the border after the first theme
+ * change (Auto Dark Mode flips the OS theme, so it happened daily).
+ */
+const OVERLAY_HEIGHT = 46
+
+const DEFAULT_SIZE = { width: 960, height: 640 }
+const MIN_SIZE = { width: 720, height: 480 }
+
+/**
+ * The bounds the window was last closed with, if they still land on a
+ * display (a monitor may be gone since): at least a title bar's worth of the
+ * window inside some display's work area.
+ */
+function restoredBounds(saved: SettingsWindowBounds | undefined): SettingsWindowBounds | null {
+  if (!saved) return null
+  const { x, y, width, height } = saved
+  if (![x, y, width, height].every(Number.isFinite)) return null
+  if (width < MIN_SIZE.width || height < MIN_SIZE.height) return null
+  const visible = screen.getAllDisplays().some(({ workArea: a }) => {
+    const w = Math.min(x + width, a.x + a.width) - Math.max(x, a.x)
+    const h = Math.min(y + 48, a.y + a.height) - Math.max(y, a.y)
+    return w >= 120 && h >= 24
+  })
+  return visible ? saved : null
 }
 
 function chromeColors(settings: Settings): { bg: string; fg: string } {
@@ -63,12 +94,14 @@ class SettingsWindow {
 
     const settings = settingsStore.get()
     const colors = chromeColors(settings)
+    const saved = restoredBounds(settings.settingsWindowBounds)
 
     this.window = new BrowserWindow({
-      width: 960,
-      height: 640,
-      minWidth: 720,
-      minHeight: 480,
+      ...(saved
+        ? { x: saved.x, y: saved.y, width: saved.width, height: saved.height }
+        : DEFAULT_SIZE),
+      minWidth: MIN_SIZE.width,
+      minHeight: MIN_SIZE.height,
       show: false,
       icon: iconPath,
       title: `${app.getName()} — Settings`,
@@ -81,7 +114,7 @@ class SettingsWindow {
             titleBarOverlay: {
               color: colors.bg,
               symbolColor: colors.fg,
-              height: 46
+              height: OVERLAY_HEIGHT
             }
           }),
       webPreferences: {
@@ -98,7 +131,20 @@ class SettingsWindow {
     }
 
     this.window.once('ready-to-show', () => {
+      if (saved?.maximized) this.window?.maximize()
       this.window?.show()
+    })
+
+    // Size and place are kept from one opening to the next, as the palette's
+    // are: written once, as the window closes (the normal bounds, so a
+    // maximized window comes back maximized over the size it had before).
+    this.window.on('close', () => {
+      const win = this.window
+      if (!win || win.isDestroyed() || win.isMinimized()) return
+      const { x, y, width, height } = win.getNormalBounds()
+      settingsStore.patch({
+        settingsWindowBounds: { x, y, width, height, maximized: win.isMaximized() }
+      })
     })
 
     // Keep the overlay colors in sync when the user switches themes while the
@@ -111,7 +157,7 @@ class SettingsWindow {
         this.window.setTitleBarOverlay({
           color: nextColors.bg,
           symbolColor: nextColors.fg,
-          height: 48
+          height: OVERLAY_HEIGHT
         })
         this.window.setBackgroundColor(nextColors.bg)
       }

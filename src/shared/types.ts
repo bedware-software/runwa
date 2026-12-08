@@ -466,6 +466,14 @@ export type NewWindowIgnoreRule = Omit<WindowIgnoreRule, 'id'>
  */
 export type WindowIgnoreScope = 'window' | 'process'
 
+export interface SettingsWindowBounds {
+  x: number
+  y: number
+  width: number
+  height: number
+  maximized: boolean
+}
+
 export interface PaletteSize {
   width: number
   height: number
@@ -524,6 +532,8 @@ export interface Settings {
   paletteSize?: PaletteSize
   /** Last user-dragged top-left position of the palette window. */
   palettePosition?: PalettePosition
+  /** The Settings window as it was last closed. Absent = default size, centred. */
+  settingsWindowBounds?: SettingsWindowBounds
   modules: Record<ModuleId, ModuleSettings>
 }
 
