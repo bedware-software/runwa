@@ -1,12 +1,5 @@
-import { useEffect, useState } from 'react'
-import {
-  VimFormContext,
-  VimFormHintBar,
-  VimFormKeysHelp,
-  VimFormLabels,
-  useVimFormKeys,
-  vimFormKeymap
-} from '@bedware/ui/vim-form'
+import { useEffect, useMemo, useState } from 'react'
+import { VimFormContext, VimFormLabels } from '@bedware/ui/vim-form'
 import { useSettingsStore } from '@/store/settings-store'
 import { applyTheme } from '@/lib/theme'
 import { syncWindowBorder } from '@/lib/window-border'
@@ -15,12 +8,7 @@ import { SettingsTitleBar } from './SettingsTitleBar'
 import { GeneralPanel } from './GeneralPanel'
 import { AboutPanel } from './AboutPanel'
 import { ModulePanel } from './ModulesPanel'
-
-/**
- * The design system's form keys, minus what Settings has no use for: there is
- * no search over the settings and no row with something to copy.
- */
-const KEYMAP = vimFormKeymap({ omit: ['filter', 'row-copy'] })
+import { SettingsHintBar, SettingsKeysHelp, useSettingsVim } from './settings-vim'
 
 /**
  * Hash form is `#settings` or `#settings?tab=<id>` — the latter is how
@@ -40,6 +28,11 @@ function initialTabFromHash(): SettingsTab {
   return 'general'
 }
 
+/** Opened for a section (the tray's About, a module's link) it starts in that section. */
+function linkedToSection(): boolean {
+  return window.location.hash.includes('?')
+}
+
 export function SettingsApp() {
   const [tab, setTab] = useState<SettingsTab>(() => initialTabFromHash())
   const hydrate = useSettingsStore((s) => s.hydrate)
@@ -48,8 +41,7 @@ export function SettingsApp() {
   const lightBackground = useSettingsStore((s) => s.settings?.lightBackground ?? 'white')
   const isHydrated = useSettingsStore((s) => s.isHydrated)
   const modules = useSettingsStore((s) => s.modules)
-  // The form's root holds the sidebar and the page; the page is what scrolls.
-  const [root, setRoot] = useState<HTMLDivElement | null>(null)
+  // The page: it holds the form and is what scrolls.
   const [scroller, setScroller] = useState<HTMLElement | null>(null)
 
   useEffect(() => {
@@ -71,40 +63,43 @@ export function SettingsApp() {
     return unsub
   }, [applyServerSettings])
 
+  const order = useMemo(() => settingsTabOrder(modules), [modules])
+  const names = useMemo(
+    () =>
+      order.map((t) =>
+        t === 'general'
+          ? 'General'
+          : t === 'about'
+            ? 'About'
+            : (modules.find((m) => `module:${m.id}` === t)?.name ?? t)
+      ),
+    [order, modules]
+  )
+
+  // Vim keys, as in Vimperium's Settings (settings-vim.tsx): the section list
+  // first, each section on a letter; in a section the keys scroll it and a
+  // cursor walks the settings on screen. The mechanism is the design system's
+  // `@bedware/ui/vim-form`.
+  const vim = useSettingsVim({
+    root: scroller,
+    scrollRoot: scroller,
+    sections: order,
+    sectionNames: names,
+    current: tab,
+    initialZone: linkedToSection() ? 'section' : 'list',
+    onSection: (next) => setTab(next as SettingsTab)
+  })
+
   // Main can deep-link us to a specific tab — the tray's "About" /
   // "Check for updates" entries both route here via `settings:open-tab`.
+  const { setZone } = vim
   useEffect(() => {
     const unsub = window.electronAPI.onOpenSettingsTab((next) => {
       setTab(next)
+      setZone('section')
     })
     return unsub
-  }, [])
-
-  // Vim keys, as in Vimperium's Settings (the mechanism is the design
-  // system's `@bedware/ui/vim-form`): a cursor walks the controls with j / k,
-  // J / K change section, every control wears a letter label, a text field is
-  // INSERT mode and everything else COMMAND.
-  //
-  // Esc closes the window; from a text field the first Esc only leaves the
-  // field (`escapeLeavesField`). An open dialog and a shortcut being
-  // recorded keep every key — the package sees them in the document.
-
-  const vim = useVimFormKeys({
-    keymap: KEYMAP,
-    root,
-    scrollRoot: scroller,
-    resetKey: tab,
-    onCommand: (command) => {
-      if (command !== 'section-next' && command !== 'section-prev') return false
-      const order = settingsTabOrder(modules)
-      const at = order.indexOf(tab)
-      const step = command === 'section-next' ? 1 : order.length - 1
-      setTab(order[(Math.max(0, at) + step) % order.length])
-      return true
-    },
-    onEscape: () => window.close(),
-    escapeLeavesField: true
-  })
+  }, [setZone])
 
   if (!isHydrated) {
     return (
@@ -119,11 +114,24 @@ export function SettingsApp() {
     <VimFormContext.Provider value={vim.form}>
       <div data-vim-form="" className="relative h-full flex flex-col bg-card text-foreground">
         <SettingsTitleBar />
-        <div ref={setRoot} className="flex-1 min-h-0 flex overflow-hidden">
-          <Sidebar current={tab} onChange={setTab} />
+        <div className="flex-1 min-h-0 flex overflow-hidden">
+          <Sidebar
+            current={tab}
+            onChange={setTab}
+            letters={vim.zone === 'list' ? vim.sectionLabels : undefined}
+            mode={vim.mode}
+            pending={vim.pending}
+          />
           {/* `relative`: the labels of the page's controls are drawn inside
-              it, so they scroll with them. */}
-          <main ref={setScroller} className="relative flex-1 p-6 overflow-y-auto">
+              it, so they scroll with them. A click in the page takes the keys
+              there. */}
+          <main
+            ref={setScroller}
+            onMouseDownCapture={() => {
+              if (vim.zone !== 'section') setZone('section')
+            }}
+            className="relative flex-1 p-6 overflow-y-auto"
+          >
             {tab === 'general' && <GeneralPanel />}
             {tab === 'about' && <AboutPanel />}
             {tab.startsWith('module:') && (
@@ -131,23 +139,11 @@ export function SettingsApp() {
             )}
           </main>
         </div>
-        <VimFormHintBar
-          form={vim.form}
-          keymap={vim.keymap}
-          mode={vim.mode}
-          firstLabel={vim.labels[0]}
-          escapeLeavesField
-        />
-        {vim.helpOpen && (
-          <VimFormKeysHelp
-            keymap={vim.keymap}
-            firstLabel={vim.labels[0]}
-            onClose={() => vim.setHelpOpen(false)}
-          />
-        )}
+        <SettingsHintBar vim={vim} />
+        <SettingsKeysHelp vim={vim} />
         <VimFormLabels
           form={vim.form}
-          labels={vim.labels}
+          labels={vim.zone === 'section' ? vim.labels : []}
           mode={vim.mode}
           pending={vim.pending}
         />

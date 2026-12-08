@@ -260,15 +260,15 @@ Runwa has a dark and a light theme from the bedware design system and can follow
 
 ### Vim keys
 
-The Settings window can be driven entirely from the keyboard, using the form keys of `@bedware/ui/vim-form`. A hint bar at the bottom shows the current mode.
+The Settings window can be driven entirely from the keyboard, using the form keys of `@bedware/ui/vim-form`, the same way as in Vimperium's Settings. A hint bar at the bottom shows the current mode. The keys work in two places: the section list and the section itself.
 
-- `j` / `k` (also `Down` / `Up`, `Tab` / `Shift+Tab`) move the cursor between controls; `gg` and `G` jump to the first and last; `Ctrl+D` / `Ctrl+U` move half a page.
-- `J` / `K` (also `gt` / `gT`) go to the next and previous section, in sidebar order.
-- Every control and sidebar entry has a letter label; typing the label jumps to it.
+- **Section list** (where Settings opens): each section has a letter from its name, shown over its icon; typing it opens that section. `Down` / `Up` (also `J` / `K`) step through the sections, `Enter` (also `Right`, `Tab`, `Space`) goes into the one shown. `Esc` closes the window.
+- **In a section** (also where Settings opens when a link names one, such as the tray's About): `j` / `k` scroll the page, `Ctrl+D` / `Ctrl+U` by half a page, `gg` / `G` to the top and bottom. `Down` / `Up` (also `Tab` / `Shift+Tab`) move the cursor between the settings; `J` / `K` (also `gt` / `gT`) go to the next and previous section. A click in the page brings the keys here too.
+- The settings on screen have letter labels; typing a label jumps to that setting.
 - `h` / `l` (also `Left` / `Right`) change a value; `Enter` activates a control; `Space` toggles it.
-- `i` starts typing in a text field (INSERT mode). `Esc` leaves the field; a second `Esc` closes the window.
+- `i` starts typing in a text field (INSERT mode). `Esc` leaves the field; the next `Esc` goes back to the section list.
 - In list rows, `e` edits the row and `dd` removes it.
-- `?` shows the full key table.
+- `?` shows the key table for the current place.
 - While a shortcut is being recorded or a dialog is open, keys go to it instead.
 
 ## Running elevated on Windows

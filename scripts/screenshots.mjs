@@ -222,6 +222,9 @@ for (const lightBackground of ['paper', 'soft', 'steel', 'stone']) {
   )
 }
 await frame('settings-about', { size: SETTINGS, hash: 'settings?tab=about', settings: off }, settingsPage())
+// Opened plainly, Settings starts on the section list: each section on its letter.
+await frame('settings-sections', { size: SETTINGS, hash: 'settings', settings: off }, settingsPage())
+
 await frame(
   'settings-vim-keys',
   { size: SETTINGS, hash: 'settings?tab=module:notifications', settings: off },

@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { Nav, NavGroup, NavItem, Switch } from '@bedware/ui'
 import type { LucideIcon } from '@/lib/lucide-icons'
 import {
@@ -6,7 +7,9 @@ import {
   Package,
   SlidersHorizontal
 } from '@/lib/lucide-icons'
+import type { VimMode } from '@bedware/ui/vim-form'
 import { useSettingsStore } from '@/store/settings-store'
+import { SectionLetter } from './settings-vim'
 import type { ModuleMeta, SettingsTabId } from '@shared/types'
 
 export type SettingsTab = SettingsTabId
@@ -62,25 +65,34 @@ export function settingsPageNumber(tab: SettingsTab, modules: ModuleMeta[]): str
 interface Props {
   current: SettingsTab
   onChange: (tab: SettingsTab) => void
+  /** Each section's Vim letter, in `settingsTabOrder`; absent while the keys are in a section. */
+  letters?: readonly string[]
+  mode?: VimMode | null
+  pending?: string
 }
 
 function iconFromHint(hint: string | undefined): LucideIcon {
   return lucideIconFromHint(hint, Package)
 }
 
-export function Sidebar({ current, onChange }: Props) {
+export function Sidebar({ current, onChange, letters, mode = null, pending = '' }: Props) {
   const modules = useSettingsStore((s) => s.modules)
   const setEnabled = useSettingsStore((s) => s.setModuleEnabled)
+  const order = settingsTabOrder(modules)
+  const letter = (tab: SettingsTab) =>
+    letters ? <SectionLetter label={letters[order.indexOf(tab)]} mode={mode} pending={pending} /> : null
 
   return (
     <aside className="w-56 bg-card border-r border-border p-3 flex flex-col shrink-0">
       <Nav>
-        <NavItem data-vim-item="nav:general" data-vim-nowalk=""
+        <NavItem
+          className="relative"
           icon={<SlidersHorizontal size={16} />}
           current={current === 'general'}
           onClick={() => onChange('general')}
         >
           General
+          {letter('general')}
         </NavItem>
       </Nav>
 
@@ -102,6 +114,7 @@ export function Sidebar({ current, onChange }: Props) {
             current={current}
             onChange={onChange}
             onToggle={(id, v) => void setEnabled(id, v)}
+            letter={letter}
           />
           <ModuleGroup
             label="Keyboard"
@@ -109,6 +122,7 @@ export function Sidebar({ current, onChange }: Props) {
             current={current}
             onChange={onChange}
             onToggle={(id, v) => void setEnabled(id, v)}
+            letter={letter}
           />
           <ModuleGroup
             label="Other"
@@ -116,17 +130,20 @@ export function Sidebar({ current, onChange }: Props) {
             current={current}
             onChange={onChange}
             onToggle={(id, v) => void setEnabled(id, v)}
+            letter={letter}
           />
         </div>
       )}
 
       <Nav className="mt-auto pt-3 border-t border-border">
-        <NavItem data-vim-item="nav:about" data-vim-nowalk=""
+        <NavItem
+          className="relative"
           icon={<Info size={16} />}
           current={current === 'about'}
           onClick={() => onChange('about')}
         >
           About
+          {letter('about')}
         </NavItem>
       </Nav>
     </aside>
@@ -139,9 +156,10 @@ interface ModuleGroupProps {
   current: SettingsTab
   onChange: (tab: SettingsTab) => void
   onToggle: (moduleId: string, enabled: boolean) => void
+  letter: (tab: SettingsTab) => ReactNode
 }
 
-function ModuleGroup({ label, modules, current, onChange, onToggle }: ModuleGroupProps) {
+function ModuleGroup({ label, modules, current, onChange, onToggle, letter }: ModuleGroupProps) {
   if (modules.length === 0) return null
   return (
     <Nav>
@@ -149,7 +167,8 @@ function ModuleGroup({ label, modules, current, onChange, onToggle }: ModuleGrou
       {modules.map((m) => {
         const Icon = iconFromHint(m.icon)
         return (
-          <NavItem data-vim-item={`nav:module:${m.id}`} data-vim-nowalk=""
+          <NavItem
+            className="relative"
             key={m.id}
             icon={<Icon size={14} />}
             current={current === `module:${m.id}`}
@@ -164,6 +183,7 @@ function ModuleGroup({ label, modules, current, onChange, onToggle }: ModuleGrou
             }
           >
             {m.name}
+            {letter(`module:${m.id}`)}
           </NavItem>
         )
       })}
