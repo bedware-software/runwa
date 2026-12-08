@@ -1531,13 +1531,76 @@ fn build_input(vk: VIRTUAL_KEY, flags: u32) -> INPUT {
     build_tagged_input(vk, flags, INJECT_TAG)
 }
 
+/// Virtual keys whose physical key sends an `E0`-prefixed scan code. Most
+/// already come back from `MAPVK_VK_TO_VSC_EX` with the prefix; the list
+/// covers the ones some layouts and Windows builds report without it
+/// (NumLock above all, whose scan code is shared with Pause).
+fn is_extended_vk(vk: VIRTUAL_KEY) -> bool {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        VK_APPS, VK_DELETE, VK_DIVIDE, VK_DOWN, VK_END, VK_HOME, VK_INSERT, VK_LEFT, VK_NEXT,
+        VK_NUMLOCK, VK_PRIOR, VK_RIGHT, VK_SNAPSHOT, VK_UP,
+    };
+    matches!(
+        vk,
+        VK_LEFT
+            | VK_RIGHT
+            | VK_UP
+            | VK_DOWN
+            | VK_HOME
+            | VK_END
+            | VK_PRIOR
+            | VK_NEXT
+            | VK_INSERT
+            | VK_DELETE
+            | VK_RCONTROL
+            | VK_RMENU
+            | VK_LWIN
+            | VK_RWIN
+            | VK_APPS
+            | VK_DIVIDE
+            | VK_NUMLOCK
+            | VK_SNAPSHOT
+    )
+}
+
+/// Scan code and extended flag for a synthetic key, in the foreground
+/// window's layout. Chromium and Electron build `KeyboardEvent.code` from
+/// the scan code alone, so a `wScan` of 0 left `code` empty for every key
+/// we sent. `MAPVK_VK_TO_VSC_EX` rather than plain `VSC`: it also returns
+/// the `E0` prefix, which is exactly the extended-key bit we need to set.
+/// The foreground layout rather than ours: the scan code should name the
+/// key that produces this vk where the event lands (AZERTY's VK_A is the
+/// key at QWERTY's Q).
+fn scan_for_vk(vk: VIRTUAL_KEY) -> (u16, bool) {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{MapVirtualKeyExW, MAPVK_VK_TO_VSC_EX};
+    let hkl = unsafe {
+        let hwnd = GetForegroundWindow();
+        let tid = if hwnd.0.is_null() {
+            0
+        } else {
+            GetWindowThreadProcessId(hwnd, None)
+        };
+        GetKeyboardLayout(tid)
+    };
+    let sc = unsafe { MapVirtualKeyExW(vk.0 as u32, MAPVK_VK_TO_VSC_EX, hkl) };
+    let prefix = (sc >> 8) & 0xFF;
+    ((sc & 0xFF) as u16, prefix == 0xE0 || is_extended_vk(vk))
+}
+
 fn build_tagged_input(vk: VIRTUAL_KEY, flags: u32, tag: usize) -> INPUT {
+    use windows::Win32::UI::Input::KeyboardAndMouse::KEYEVENTF_EXTENDEDKEY;
+    let (scan, extended) = scan_for_vk(vk);
+    let flags = if extended {
+        flags | KEYEVENTF_EXTENDEDKEY.0
+    } else {
+        flags
+    };
     INPUT {
         r#type: INPUT_KEYBOARD,
         Anonymous: INPUT_0 {
             ki: KEYBDINPUT {
                 wVk: vk,
-                wScan: 0,
+                wScan: scan,
                 dwFlags: windows::Win32::UI::Input::KeyboardAndMouse::KEYBD_EVENT_FLAGS(flags),
                 time: 0,
                 dwExtraInfo: tag,
@@ -1562,5 +1625,90 @@ mod chain_watcher_tests {
         assert!(!watcher.hwnd.0.is_null(), "message-only window created");
         assert_ne!(watcher.power, 0, "resume notification registered");
         unsafe { watcher.remove() };
+    }
+}
+
+#[cfg(test)]
+mod scan_code_tests {
+    use super::*;
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        KEYEVENTF_EXTENDEDKEY, VK_DELETE, VK_HOME, VK_LEFT, VK_NEXT, VK_TAB,
+    };
+
+    fn ki(input: &INPUT) -> KEYBDINPUT {
+        unsafe { input.Anonymous.ki }
+    }
+
+    /// Chromium reads `KeyboardEvent.code` from the scan code: a zero there
+    /// left `code` empty for every key Runwa sent (Tab+J → Ctrl+Tab never
+    /// reached a page that listens on `code`).
+    #[test]
+    fn plain_keys_carry_their_scan_code() {
+        for (vk, scan) in [(VK_TAB, 0x0F), (VIRTUAL_KEY(b'J' as u16), 0x24), (VK_LCONTROL, 0x1D)] {
+            let k = ki(&build_input(vk, 0));
+            assert_eq!(k.wVk, vk);
+            assert_eq!(k.wScan, scan, "vk {:#x}", vk.0);
+            assert_eq!(k.dwFlags.0 & KEYEVENTF_EXTENDEDKEY.0, 0, "vk {:#x}", vk.0);
+        }
+    }
+
+    #[test]
+    fn extended_keys_get_the_extended_flag() {
+        for (vk, scan) in [
+            (VK_LEFT, 0x4B),
+            (VK_HOME, 0x47),
+            (VK_NEXT, 0x51),
+            (VK_DELETE, 0x53),
+            (VK_RCONTROL, 0x1D),
+            (VK_RMENU, 0x38),
+            (VK_LWIN, 0x5B),
+        ] {
+            let k = ki(&build_input(vk, KEYEVENTF_KEYUP.0));
+            assert_eq!(k.wScan, scan, "vk {:#x}", vk.0);
+            assert_ne!(k.dwFlags.0 & KEYEVENTF_EXTENDEDKEY.0, 0, "vk {:#x}", vk.0);
+            assert_ne!(k.dwFlags.0 & KEYEVENTF_KEYUP.0, 0, "keyup kept");
+            assert_eq!(k.dwExtraInfo, INJECT_TAG, "tag kept");
+        }
+    }
+}
+
+#[cfg(test)]
+mod scan_code_live {
+    use super::*;
+    use windows::Win32::UI::Input::KeyboardAndMouse::{VK_DELETE, VK_HOME, VK_LEFT, VK_TAB};
+    use windows::Win32::UI::WindowsAndMessaging::GetWindowTextW;
+
+    fn fg_title() -> String {
+        let mut buf = [0u16; 512];
+        let n = unsafe { GetWindowTextW(GetForegroundWindow(), &mut buf) };
+        String::from_utf16_lossy(&buf[..n as usize])
+    }
+
+    /// Sends real keys to the foreground window — only if it is the test
+    /// page `RUNWA-SCANCODE-TEST`, never anything else. Open
+    /// `tools/scancode-test.html` in its own Chromium window (e.g. Edge with
+    /// `--user-data-dir=<temp> --app=file:///…`), then run by hand:
+    /// `cargo test --release scan_code_live -- --ignored --nocapture`.
+    /// Expect `Tab:Tab j:KeyJ ArrowLeft:ArrowLeft … Control:ControlRight`.
+    #[test]
+    #[ignore]
+    fn keys_reach_chromium_with_a_code() {
+        use windows::core::w;
+        use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, SetForegroundWindow};
+        if let Ok(h) = unsafe { FindWindowW(None, w!("RUNWA-SCANCODE-TEST")) } {
+            let _ = unsafe { SetForegroundWindow(h) };
+            std::thread::sleep(std::time::Duration::from_millis(300));
+        }
+        let title = fg_title();
+        assert!(title.starts_with("RUNWA-SCANCODE-TEST"), "foreground is not the test page");
+        let mut inputs: SmallVec<[INPUT; 8]> = SmallVec::new();
+        for vk in [VK_TAB, VIRTUAL_KEY(b'J' as u16), VK_LEFT, VK_HOME, VK_DELETE, VK_LCONTROL, VK_RCONTROL] {
+            inputs.push(build_input(vk, 0));
+            inputs.push(build_input(vk, KEYEVENTF_KEYUP.0));
+            flush_inputs(&mut inputs);
+            std::thread::sleep(std::time::Duration::from_millis(60));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        println!("TITLE: {}", fg_title());
     }
 }

@@ -1,0 +1,6 @@
+<!doctype html><title>RUNWA-SCANCODE-TEST</title><body>scan-code test
+<script>
+const log=[];
+addEventListener('keydown',e=>{e.preventDefault();log.push(e.key+':'+(e.code||'EMPTY'));document.title='RUNWA-SCANCODE-TEST '+log.join(' ');},true);
+addEventListener('keyup',e=>e.preventDefault(),true);
+</script>
