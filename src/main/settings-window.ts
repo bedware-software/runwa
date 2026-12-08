@@ -136,15 +136,24 @@ class SettingsWindow {
     })
 
     // Size and place are kept from one opening to the next, as the palette's
-    // are: written once, as the window closes (the normal bounds, so a
-    // maximized window comes back maximized over the size it had before).
-    this.window.on('close', () => {
-      const win = this.window
-      if (!win || win.isDestroyed() || win.isMinimized()) return
+    // are. Read as the window moves and resizes, written once it has closed:
+    // a close from the page (Esc → window.close()) closes it at once, with no
+    // 'close' event to read them in. The normal bounds, so a maximized window
+    // comes back maximized over the size it had before.
+    const win = this.window
+    let last: SettingsWindowBounds | null = null
+    const remember = (): void => {
+      if (win.isDestroyed() || win.isMinimized()) return
       const { x, y, width, height } = win.getNormalBounds()
-      settingsStore.patch({
-        settingsWindowBounds: { x, y, width, height, maximized: win.isMaximized() }
-      })
+      last = { x, y, width, height, maximized: win.isMaximized() }
+    }
+    win.on('resize', remember)
+    win.on('move', remember)
+    win.on('maximize', remember)
+    win.on('unmaximize', remember)
+    win.once('show', remember)
+    win.on('closed', () => {
+      if (last) settingsStore.patch({ settingsWindowBounds: last })
     })
 
     // Keep the overlay colors in sync when the user switches themes while the
