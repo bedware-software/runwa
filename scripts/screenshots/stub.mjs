@@ -75,6 +75,8 @@ export function installStub(data) {
 
   window.desktopHint = {
     signalReady: () => {},
+    setPointerInside: () => {},
+    activate: () => {},
     onPayload: (cb) => {
       listeners.onDesktopHint = cb
       return () => {
