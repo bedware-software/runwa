@@ -43,8 +43,11 @@ export function HotkeyRow({
 }: Props) {
   return (
     <PanelRow>
-      {/* Stacked: title row, description, then the recorder underneath. */}
-      <div className="flex-1 min-w-0 flex flex-col items-start gap-2">
+      {/* Stacked: title row, description, then the recorder underneath.
+          basis-full, not flex-1: the OverrideNote below has negative side
+          margins, so next to a zero-basis column it fits on the same flex
+          line and squeezes this column to a word per line. */}
+      <div className="grow basis-full min-w-0 flex flex-col items-start gap-2">
         {/* The `open_module:` line sits at the right edge; on a narrow window
             it wraps under the title and stays at the right. */}
         <div className="self-stretch flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -64,6 +67,10 @@ export function HotkeyRow({
       {remapTriggers && remapTriggers.length > 0 && (
         <OverrideNote
           by="remapper"
+          // @bedware/ui 0.6.0 pulls the strip out by the row's side padding
+          // but keeps flex-basis at 100%, so it stops 2 × padding short of
+          // the right edge. Widen it by that much.
+          style={{ flexBasis: 'calc(100% + 2 * var(--bw-space-4))' }}
           title="An open_module rule in keyboard-rules.yaml opens this module. The hotkey above keeps working too."
         >
           {remapTriggers.map((t) => {
