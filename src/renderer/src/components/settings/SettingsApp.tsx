@@ -1,5 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
-import { VimFormContext, VimFormLabels } from '@bedware/ui/vim-form'
+import {
+  VimFormContext,
+  VimFormLabels,
+  VimSettingsHintBar,
+  VimSettingsKeysHelp,
+  useVimSettingsKeys
+} from '@bedware/ui/vim-form'
 import { useSettingsStore } from '@/store/settings-store'
 import { applyTheme } from '@/lib/theme'
 import { syncWindowBorder } from '@/lib/window-border'
@@ -8,7 +14,6 @@ import { SettingsTitleBar } from './SettingsTitleBar'
 import { GeneralPanel } from './GeneralPanel'
 import { AboutPanel } from './AboutPanel'
 import { ModulePanel } from './ModulesPanel'
-import { SettingsHintBar, SettingsKeysHelp, useSettingsVim } from './settings-vim'
 
 /**
  * Hash form is `#settings` or `#settings?tab=<id>` — the latter is how
@@ -64,30 +69,33 @@ export function SettingsApp() {
   }, [applyServerSettings])
 
   const order = useMemo(() => settingsTabOrder(modules), [modules])
-  const names = useMemo(
+  const sections = useMemo(
     () =>
-      order.map((t) =>
-        t === 'general'
-          ? 'General'
-          : t === 'about'
-            ? 'About'
-            : (modules.find((m) => `module:${m.id}` === t)?.name ?? t)
-      ),
+      order.map((t) => ({
+        id: t,
+        name:
+          t === 'general'
+            ? 'General'
+            : t === 'about'
+              ? 'About'
+              : (modules.find((m) => `module:${m.id}` === t)?.name ?? t)
+      })),
     [order, modules]
   )
 
-  // Vim keys, as in Vimperium's Settings (settings-vim.tsx): the section list
-  // first, each section on a letter; in a section the keys scroll it and a
-  // cursor walks the settings on screen. The mechanism is the design system's
-  // `@bedware/ui/vim-form`.
-  const vim = useSettingsVim({
+  // Vim keys, the design system's settings navigation (as in Vimperium's
+  // Settings): the section list first, each section on a letter; in a section
+  // the keys scroll it and a cursor walks the settings on screen. A click in
+  // the page takes the keys there. Esc in the list closes the window.
+  const vim = useVimSettingsKeys({
     root: scroller,
     scrollRoot: scroller,
-    sections: order,
-    sectionNames: names,
+    sections,
     current: tab,
     initialZone: linkedToSection() ? 'section' : 'list',
-    onSection: (next) => setTab(next as SettingsTab)
+    onSection: (next) => setTab(next as SettingsTab),
+    escapeLeavesField: true,
+    onEscape: () => window.close()
   })
 
   // Main can deep-link us to a specific tab — the tray's "About" /
@@ -123,13 +131,9 @@ export function SettingsApp() {
             pending={vim.pending}
           />
           {/* `relative`: the labels of the page's controls are drawn inside
-              it, so they scroll with them. A click in the page takes the keys
-              there. */}
+              it, so they scroll with them. */}
           <main
             ref={setScroller}
-            onMouseDownCapture={() => {
-              if (vim.zone !== 'section') setZone('section')
-            }}
             className="relative flex-1 p-6 overflow-y-auto"
           >
             {tab === 'general' && <GeneralPanel />}
@@ -139,11 +143,11 @@ export function SettingsApp() {
             )}
           </main>
         </div>
-        <SettingsHintBar vim={vim} />
-        <SettingsKeysHelp vim={vim} />
+        <VimSettingsHintBar vim={vim} escapeLeavesField />
+        <VimSettingsKeysHelp vim={vim} />
         <VimFormLabels
           form={vim.form}
-          labels={vim.zone === 'section' ? vim.labels : []}
+          labels={vim.labels}
           mode={vim.mode}
           pending={vim.pending}
         />

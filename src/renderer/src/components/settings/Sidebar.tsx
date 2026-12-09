@@ -7,9 +7,8 @@ import {
   Package,
   SlidersHorizontal
 } from '@/lib/lucide-icons'
-import type { VimMode } from '@bedware/ui/vim-form'
+import { VimSectionLetter, type VimMode } from '@bedware/ui/vim-form'
 import { useSettingsStore } from '@/store/settings-store'
-import { SectionLetter } from './settings-vim'
 import type { ModuleMeta, SettingsTabId } from '@shared/types'
 
 export type SettingsTab = SettingsTabId
@@ -80,13 +79,12 @@ export function Sidebar({ current, onChange, letters, mode = null, pending = '' 
   const setEnabled = useSettingsStore((s) => s.setModuleEnabled)
   const order = settingsTabOrder(modules)
   const letter = (tab: SettingsTab) =>
-    letters ? <SectionLetter label={letters[order.indexOf(tab)]} mode={mode} pending={pending} /> : null
+    letters ? <VimSectionLetter label={letters[order.indexOf(tab)]} mode={mode} pending={pending} /> : null
 
   return (
     <aside className="w-56 bg-card border-r border-border p-3 flex flex-col shrink-0">
       <Nav>
         <NavItem
-          className="relative"
           icon={<SlidersHorizontal size={16} />}
           current={current === 'general'}
           onClick={() => onChange('general')}
@@ -99,7 +97,7 @@ export function Sidebar({ current, onChange, letters, mode = null, pending = '' 
       {modules.length > 0 && (
         // The line on the outer box, the scrolling on the inner one: a
         // scroll box clips what sticks out of it, and a section's Vim letter
-        // sticks out 6px to the left (SectionLetter) — the inner box takes
+        // sticks out 6px to the left (VimSectionLetter) — the inner box takes
         // 8px more on the left to hold it, the line stays where it was.
         <div className="border-t border-border mt-3 flex-1 min-h-0 flex flex-col">
         <div className="pt-3 pl-2 -ml-2 pr-1 -mr-1 flex-1 min-h-0 overflow-y-auto flex flex-col gap-3">
@@ -143,7 +141,6 @@ export function Sidebar({ current, onChange, letters, mode = null, pending = '' 
 
       <Nav className="mt-auto pt-3 border-t border-border">
         <NavItem
-          className="relative"
           icon={<Info size={16} />}
           current={current === 'about'}
           onClick={() => onChange('about')}
@@ -174,7 +171,6 @@ function ModuleGroup({ label, modules, current, onChange, onToggle, letter }: Mo
         const Icon = iconFromHint(m.icon)
         return (
           <NavItem
-            className="relative"
             key={m.id}
             icon={<Icon size={14} />}
             current={current === `module:${m.id}`}
