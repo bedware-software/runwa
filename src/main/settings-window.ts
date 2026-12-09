@@ -37,13 +37,14 @@ const LIGHT_CHROME: Record<LightBackground, { bg: string; fg: string }> = {
 }
 
 /**
- * Height of the Windows min/max/close strip: under the 48px title bar
- * (SettingsTitleBar), so the bar's bottom border runs under the buttons too.
- * One value for creating the window and for re-tinting it on a theme change —
- * the re-tint used to pass 48 and covered the border after the first theme
- * change (Auto Dark Mode flips the OS theme, so it happened daily).
+ * Height of the Windows min/max/close strip: the 48px title bar
+ * (SettingsTitleBar) less its 1px bottom border, so the strip meets the
+ * border with no gap and the border runs under the buttons. One value for
+ * creating the window and for re-tinting it on a theme change — the re-tint
+ * used to pass 48 and covered the border. 46 left a gap that at 150% scaling
+ * showed as a pale line over the border.
  */
-const OVERLAY_HEIGHT = 46
+const OVERLAY_HEIGHT = 47
 
 const DEFAULT_SIZE = { width: 960, height: 640 }
 const MIN_SIZE = { width: 720, height: 480 }

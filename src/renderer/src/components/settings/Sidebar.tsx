@@ -97,7 +97,12 @@ export function Sidebar({ current, onChange, letters, mode = null, pending = '' 
       </Nav>
 
       {modules.length > 0 && (
-        <div className="border-t border-border mt-3 pt-3 pr-1 -mr-1 flex-1 min-h-0 overflow-y-auto flex flex-col gap-3">
+        // The line on the outer box, the scrolling on the inner one: a
+        // scroll box clips what sticks out of it, and a section's Vim letter
+        // sticks out 6px to the left (SectionLetter) — the inner box takes
+        // 8px more on the left to hold it, the line stays where it was.
+        <div className="border-t border-border mt-3 flex-1 min-h-0 flex flex-col">
+        <div className="pt-3 pl-2 -ml-2 pr-1 -mr-1 flex-1 min-h-0 overflow-y-auto flex flex-col gap-3">
           {/*
             Three-level grouping: "Searches" are modules that appear in
             the home-screen picker (App Search, Window Switcher, future
@@ -132,6 +137,7 @@ export function Sidebar({ current, onChange, letters, mode = null, pending = '' 
             onToggle={(id, v) => void setEnabled(id, v)}
             letter={letter}
           />
+        </div>
         </div>
       )}
 
