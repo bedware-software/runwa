@@ -103,6 +103,32 @@ function Get-ExeCommit($Exe) {
   "$commit".Trim()
 }
 
+# Always this folder, passed to the installer as /D. Without /D, /S reuses the InstallLocation
+# recorded under HKCU\Software\<nsis guid>, and an MSIX shell reads that from a private registry
+# copy that can differ from the real one. With /D the installer still runs the old uninstaller
+# on the registry's folder, so an install found elsewhere moves here.
+$installDir = Join-Path $env:LOCALAPPDATA 'Programs\Runwa'
+
+# Claude Desktop is an MSIX app: what its Bash starts sees a private copy of HKCU and writes new
+# files under AppData into Packages\<package>\LocalCache. An install from there lands half in the
+# private copy (Uninstall entry, InstallLocation) and half on disk. Its new files show up in
+# LocalCache, which is how this tells. The PowerShell tool's pwsh and the scheduled task are not
+# in the package.
+function Assert-NotVirtualized {
+  $name = "runwa-prod-iter-probe-$([guid]::NewGuid())"
+  $probe = Join-Path $env:LOCALAPPDATA $name
+  Set-Content -LiteralPath $probe -Value '' -NoNewline
+  try {
+    $leaked = Get-ChildItem -Path (Join-Path $env:LOCALAPPDATA "Packages\*\LocalCache\Local\$name") -ErrorAction SilentlyContinue
+  } finally {
+    Remove-Item -LiteralPath $probe -Force -ErrorAction SilentlyContinue
+  }
+  if ($leaked) {
+    $package = $leaked[0].FullName.Substring((Join-Path $env:LOCALAPPDATA 'Packages\').Length).Split('\')[0]
+    throw "this shell runs inside the MSIX package $package, which virtualizes HKCU and AppData, so the install would land in its private copy. Run prod-iter from a normal PowerShell (for Claude: the PowerShell tool, not Bash)."
+  }
+}
+
 function Test-Elevated {
   $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
   ([Security.Principal.WindowsPrincipal]$identity).IsInRole(
@@ -111,19 +137,16 @@ function Test-Elevated {
 
 Push-Location $repo
 try {
+  Assert-NotVirtualized
+
   if ($Unattended -and -not $Message -and (Test-Path -LiteralPath $messageFile)) {
     $text = "$(Get-Content -LiteralPath $messageFile -Raw -Encoding UTF8)".Trim()
     Remove-Item -LiteralPath $messageFile -Force
     if ($text) { $Message = @($text) }
   }
 
-  # Relaunch from wherever the app runs from, unless that is a build inside the repo. NSIS /S
-  # reinstalls into the previous install location, so that is also where the new exe lands.
-  $exe = Join-Path $env:LOCALAPPDATA 'Programs\Runwa\Runwa.exe'
+  $exe = Join-Path $installDir 'Runwa.exe'
   $running = Get-Process Runwa -ErrorAction SilentlyContinue | Select-Object -First 1
-  if ($running -and $running.Path -and -not $running.Path.StartsWith($repo, 'OrdinalIgnoreCase')) {
-    $exe = $running.Path
-  }
   $log = Join-Path $env:APPDATA 'Runwa\logs\main.log'
 
   # "Run as administrator" makes Runwa elevated, and a non-elevated shell can't terminate an
@@ -253,9 +276,9 @@ try {
   }
 
   Step '5/7 Install silently'
-  # NSIS is oneClick: false, per-user, so /S is an unattended install into the previous
-  # install location (default %LOCALAPPDATA%\Programs\Runwa). It does not launch the app.
-  $setup = Start-Process -FilePath $installer -ArgumentList '/S' -Wait -PassThru
+  # NSIS is oneClick: false, per-user; /S installs unattended and doesn't launch the app. /D must
+  # be the last argument and unquoted, even with spaces in the path.
+  $setup = Start-Process -FilePath $installer -ArgumentList "/S /D=$installDir" -Wait -PassThru
   if ($setup.ExitCode -ne 0) { throw "installer exited with code $($setup.ExitCode)" }
 
   Step '6/7 Relaunch'

@@ -26,6 +26,11 @@ Windows:
 powershell -ExecutionPolicy Bypass -File scripts\prod-iter-run.ps1 "<commit message>"
 ```
 
+On Windows run it with the PowerShell tool, never Bash: Bash runs inside
+Claude's MSIX package, whose private copy of HKCU and AppData an install
+would land in (`prod-iter.ps1` refuses there). It always installs into
+`%LOCALAPPDATA%\Programs\Runwa`.
+
 The script commits everything first (the pre-commit hook bumps the
 version), so pass a real message describing the uncommitted change, not a
 placeholder. With a clean tree, omit the message: the script ships the

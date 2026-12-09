@@ -347,3 +347,4 @@ npm run release -- --dry-run # show what would be tagged, change nothing
 
 - Both take an optional commit message.
 - On Windows, where the installed app runs elevated, `scripts/install-prod-iter-task.ps1` creates a scheduled task once (from an elevated shell), and `scripts/prod-iter-run.ps1` starts it from a normal shell and reports the result.
+- On Windows it always installs into `%LOCALAPPDATA%\Programs\Runwa` and refuses to run inside an MSIX container (such as Claude Desktop's Bash), whose private copy of HKCU and AppData the install would land in.
