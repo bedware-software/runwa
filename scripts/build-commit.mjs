@@ -8,7 +8,7 @@
 // build made before a rebase that pulled in another machine's commit with the same bump.
 
 import fs from 'node:fs'
-import asar from '@electron/asar'
+import * as asar from '@electron/asar'
 
 const archive = process.argv[2]
 if (!archive) {
