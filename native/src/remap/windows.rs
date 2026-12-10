@@ -653,10 +653,10 @@ fn vk_to_logical(vk: u32) -> LogicalKey {
         _ => {}
     }
     if (VK_A..=VK_Z).contains(&vk) {
-        return LogicalKey::Named(NamedKey::Alpha((b'A' + (vk - VK_A) as u8) as u8));
+        return LogicalKey::Named(NamedKey::Alpha(b'A' + (vk - VK_A) as u8));
     }
     if (VK_0..=VK_9).contains(&vk) {
-        return LogicalKey::Named(NamedKey::Alpha((b'0' + (vk - VK_0) as u8) as u8));
+        return LogicalKey::Named(NamedKey::Alpha(b'0' + (vk - VK_0) as u8));
     }
     let nk = match vk as u16 {
         v if v == VK_ESC_C.0 => NamedKey::Escape,

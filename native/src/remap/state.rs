@@ -319,10 +319,11 @@ impl StateMachine {
         let action = self.dispatch(ev);
 
         // Swallowed the press? Then owe nothing on the release either.
-        if claimed_combo && !matches!(action, Action::Forward | Action::ForwardWithModifiers(_)) {
-            if !self.swallowed_downs.contains(&key) {
-                self.swallowed_downs.push(key);
-            }
+        if claimed_combo
+            && !matches!(action, Action::Forward | Action::ForwardWithModifiers(_))
+            && !self.swallowed_downs.contains(&key)
+        {
+            self.swallowed_downs.push(key);
         }
         if kind == EventKind::KeyUp {
             if let Some(i) = self.swallowed_downs.iter().position(|k| *k == key) {
@@ -1095,10 +1096,10 @@ mod tests {
         LogicalKey::Named(nk)
     }
     fn emit(v: Vec<SyntheticEvent>) -> Action {
-        Action::emit(v.into_iter())
+        Action::emit(v)
     }
     fn emit_tap(v: Vec<SyntheticEvent>) -> Action {
-        Action::emit_tap(v.into_iter())
+        Action::emit_tap(v)
     }
 
     // -----------------------------------------------------------------

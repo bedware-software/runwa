@@ -23,16 +23,14 @@ fn to_sockaddr(ip: IpAddr) -> SOCKADDR_INET {
     let mut sa = SOCKADDR_INET::default();
     match ip {
         IpAddr::V4(v4) => {
-            let mut sin = SOCKADDR_IN::default();
-            sin.sin_family = AF_INET;
+            let mut sin = SOCKADDR_IN { sin_family: AF_INET, ..Default::default() };
             // S_addr is the address in network byte order, i.e. the octets
             // as they sit in memory.
             sin.sin_addr.S_un.S_addr = u32::from_ne_bytes(v4.octets());
             sa.Ipv4 = sin;
         }
         IpAddr::V6(v6) => {
-            let mut sin6 = SOCKADDR_IN6::default();
-            sin6.sin6_family = AF_INET6;
+            let mut sin6 = SOCKADDR_IN6 { sin6_family: AF_INET6, ..Default::default() };
             sin6.sin6_addr.u.Byte = v6.octets();
             sa.Ipv6 = sin6;
         }
@@ -132,7 +130,7 @@ pub fn list_net_interfaces() -> napi::Result<Vec<NetInterfaceInfo>> {
     let mut size: u32 = 32 * 1024;
     let mut buf: Vec<u64> = Vec::new();
     for _ in 0..4 {
-        buf = vec![0u64; (size as usize + 7) / 8];
+        buf = vec![0u64; (size as usize).div_ceil(8)];
         let rc = unsafe {
             GetAdaptersAddresses(
                 AF_UNSPEC.0 as u32,

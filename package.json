@@ -1,6 +1,6 @@
 {
   "name": "Runwa",
-  "version": "0.1.223",
+  "version": "0.1.224",
   "description": "A cross-platform command palette launcher",
   "main": "./out/main/index.js",
   "author": "dmitr",

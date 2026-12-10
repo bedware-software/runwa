@@ -178,7 +178,7 @@ fn send_steps(
             while !answered {
                 let left = deadline.saturating_duration_since(Instant::now());
                 let Ok(data) = rx.recv_timeout(left) else { break };
-                answered = step.reply_end.map_or(true, |end| data.contains(&end));
+                answered = step.reply_end.is_none_or(|end| data.contains(&end));
                 outcome.replies.push(Reply { step: index as u32, data });
             }
             if step.reply_required && !answered {

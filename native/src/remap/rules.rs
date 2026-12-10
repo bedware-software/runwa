@@ -1714,7 +1714,7 @@ mod tests {
         (ModifierMask::EMPTY, LogicalKey::Named(nk))
     }
 
-    fn binding<'a>(r: &'a ResolvedRules, key: LogicalKey) -> &'a ResolvedBinding {
+    fn binding(r: &ResolvedRules, key: LogicalKey) -> &ResolvedBinding {
         r.triggers.get(&key).expect("binding present")
     }
 

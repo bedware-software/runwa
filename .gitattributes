@@ -1,3 +1,7 @@
-build/entitlements.mac*.plist text eol=lf
-*.sh text eol=lf
-resources/cli/runwa-notify text eol=lf
+# The repository stores text with LF, and working copies keep LF on every machine.
+# Without this, core.autocrlf=true (the Git for Windows default) checks files out with CRLF,
+# and each file a tool writes with LF makes git warn "LF will be replaced by CRLF".
+* text=auto eol=lf
+# cmd.exe misreads labels and goto in a batch file with LF endings.
+*.cmd text eol=crlf
+*.bat text eol=crlf
