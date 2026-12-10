@@ -42,9 +42,9 @@ export function executeUserCommand(commandId: string): Promise<boolean> {
  * The caller must also have restored focus to the target app first — see the
  * user-command branch of the Command Palette's execute().
  */
-export function sendUserCommandKeystroke(command: UserCommand): boolean {
+export async function sendUserCommandKeystroke(command: UserCommand): Promise<boolean> {
   if (command.kind !== 'keystroke') return false
-  const ok = sendKeystrokeAction(command.action)
+  const ok = await sendKeystrokeAction(command.action)
   if (!ok) {
     console.warn(`[user-commands] command ${command.id} could not be sent`)
   }

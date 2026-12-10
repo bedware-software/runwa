@@ -48,6 +48,7 @@ interface UiohookModule {
     start(): void
     stop(): void
     keyTap(key: number, modifiers?: number[]): void
+    keyToggle(key: number, toggle: 'down' | 'up'): void
   }
   UiohookKey: Record<string, number>
 }
@@ -261,29 +262,57 @@ class UiohookBridge {
   }
 
   /**
-   * Tap a single chord (modifiers + one key) at the OS level, into whichever
-   * window currently has focus. Used by keystroke user commands. No-op when
-   * uiohook-napi isn't loaded.
+   * Press a single chord (modifiers + one key) at the OS level, into whichever
+   * window currently has focus, and hold it for `holdMs` before releasing.
+   * Used only by keystroke user commands. Resolves false when uiohook-napi
+   * isn't loaded or a key event fails.
+   *
+   * Why hold instead of `keyTap`: `keyTap` sends down and up back to back, so
+   * the key is "down" for well under a millisecond. Apps that poll key state
+   * rather than read key events miss that entirely — OBS checks its hotkeys
+   * with GetAsyncKeyState every 25 ms, so a tapped F20 never starts a
+   * recording, while a physical key (held 50-100 ms) does. Holding longer
+   * than one poll interval makes the press visible to pollers too.
+   *
+   * Whatever got pressed is released in reverse order even if a later event
+   * throws, so a failure can't leave Ctrl or Shift stuck down.
    *
    * Note the asymmetry with `subscribeKeystrokes`: sending doesn't need the
    * hook to be running, so this deliberately doesn't call `ensureStarted`.
    */
-  simulateChord(binding: KeyBinding): boolean {
+  async simulateChord(binding: KeyBinding, holdMs: number): Promise<boolean> {
     const mod = tryLoadUiohook()
     if (!mod) return false
     const K = mod.UiohookKey
-    const modifiers: number[] = []
-    if (binding.ctrl) modifiers.push(K.Ctrl)
-    if (binding.alt) modifiers.push(K.Alt)
-    if (binding.shift) modifiers.push(K.Shift)
-    if (binding.meta) modifiers.push(K.Meta)
+    const keys: number[] = []
+    if (binding.ctrl) keys.push(K.Ctrl)
+    if (binding.alt) keys.push(K.Alt)
+    if (binding.shift) keys.push(K.Shift)
+    if (binding.meta) keys.push(K.Meta)
+    keys.push(binding.key)
+
+    const pressed: number[] = []
+    let ok = true
     try {
-      mod.uIOhook.keyTap(binding.key, modifiers)
-      return true
+      for (const key of keys) {
+        mod.uIOhook.keyToggle(key, 'down')
+        pressed.push(key)
+      }
+      await new Promise((resolve) => setTimeout(resolve, holdMs))
     } catch (err) {
       console.warn('[uiohook-bridge] simulateChord failed:', err)
-      return false
+      ok = false
+    } finally {
+      for (const key of pressed.reverse()) {
+        try {
+          mod.uIOhook.keyToggle(key, 'up')
+        } catch (err) {
+          console.warn('[uiohook-bridge] simulateChord release failed:', err)
+          ok = false
+        }
+      }
     }
+    return ok
   }
 
   private ensureStarted(mod: UiohookModule): void {

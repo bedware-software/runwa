@@ -37,7 +37,7 @@ export async function runUserCommandFromPalette(
     // the hide ourselves, so the IPC handler must not hide again (that
     // would blur-grab the palette right after focus was restored).
     paletteWindow.hide(true)
-    setTimeout(() => sendUserCommandKeystroke(command), FOCUS_HANDOFF_DELAY_MS)
+    setTimeout(() => void sendUserCommandKeystroke(command), FOCUS_HANDOFF_DELAY_MS)
     return { dismissPalette: false }
   }
 

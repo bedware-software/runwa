@@ -22,7 +22,15 @@ import { acceleratorToKeyBinding, uiohookBridge } from '../../uiohook-bridge'
  */
 
 const MAX_STEPS = 8
+/** Pause between releasing one step and pressing the next. */
 const INTER_STEP_DELAY_MS = 60
+/**
+ * How long each chord stays held. Must outlast one polling interval of apps
+ * that sample key state instead of reading key events — OBS polls its
+ * hotkeys every 25 ms — so 50 ms is two polls with margin, and still short
+ * enough not to trigger key repeat (Windows' minimum repeat delay is 250 ms).
+ */
+const KEY_HOLD_MS = 50
 
 /** Canonical modifier spellings, keyed by their lowercased synonyms. */
 const MODIFIERS: Record<string, string> = {
@@ -211,11 +219,12 @@ export function formatKeystrokeAction(action: string): string {
  * caller is responsible for having handed focus back to the target app
  * first — see the user-command branch of the Command Palette's execute().
  *
- * Returns false when the native hook is unavailable or the action doesn't
- * resolve; later steps in a sequence are fired on a timer, so their failures
- * are logged rather than reported back.
+ * Each chord is held for KEY_HOLD_MS, and steps run one after another with
+ * INTER_STEP_DELAY_MS between a release and the next press. Resolves false
+ * when the native hook is unavailable, the action doesn't resolve, or a step
+ * fails — in which case the remaining steps are not sent.
  */
-export function sendKeystrokeAction(action: string): boolean {
+export async function sendKeystrokeAction(action: string): Promise<boolean> {
   const parsed = parse(action)
   if ('error' in parsed) {
     console.warn(`[user-commands] invalid keystroke action: ${parsed.error}`)
@@ -228,15 +237,13 @@ export function sendKeystrokeAction(action: string): boolean {
     return false
   }
 
-  const [first, ...rest] = bindings
-  if (!uiohookBridge.simulateChord(first!)) return false
-  rest.forEach((binding, index) => {
-    setTimeout(() => {
-      if (!uiohookBridge.simulateChord(binding!)) {
-        console.warn('[user-commands] keystroke step failed')
-      }
-    }, INTER_STEP_DELAY_MS * (index + 1))
-  })
+  for (const [index, binding] of bindings.entries()) {
+    if (index > 0) await new Promise((resolve) => setTimeout(resolve, INTER_STEP_DELAY_MS))
+    if (!(await uiohookBridge.simulateChord(binding!, KEY_HOLD_MS))) {
+      console.warn(`[user-commands] keystroke step ${index + 1} failed`)
+      return false
+    }
+  }
   return true
 }
 
