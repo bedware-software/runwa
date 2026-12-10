@@ -661,6 +661,11 @@ export function PaletteApp() {
       const isRunChord = quickLaunchDigitsRequireAlt ? e.altKey : !e.altKey
 
       if (isRunChord) {
+        // A digit that continues an alias types instead of running: with
+        // aliases "obs1" and "obs2", "obs" lists both on top, and the "1"
+        // has to reach the query so "obs1" can match. Aliases match as a
+        // prefix, so the rows they belong to are already in the results.
+        if (!e.altKey && continuesAlias(e.key)) return
         if (idx < items.length) {
           e.preventDefault()
           setSelectedIndex(idx)
@@ -684,6 +689,16 @@ export function PaletteApp() {
         insertTextIntoQuery(e.key)
       }
     }
+  }
+
+  // True when typing `digit` at the caret leaves a query that some listed
+  // row's alias starts with (case ignored, as the modules match aliases).
+  const continuesAlias = (digit: string): boolean => {
+    const input = inputRef.current
+    const start = input?.selectionStart ?? query.length
+    const end = input?.selectionEnd ?? query.length
+    const next = (query.slice(0, start) + digit + query.slice(end)).trim().toLowerCase()
+    return items.some((item) => item.alias?.toLowerCase().startsWith(next) === true)
   }
 
   // Splice text into the search query at the caret and move the caret
