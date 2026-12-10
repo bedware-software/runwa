@@ -11,7 +11,7 @@ import { launchApp } from './launcher'
 import { tryFocusRunningInstance } from './focus-running'
 import { getIconDataUrlSync, warmIconCache } from '../../icon-cache'
 import { fuzzyScore } from '../../fuzzy-match'
-import { aliasFor } from './dedupe'
+import { aliasFor } from './pure/dedupe'
 
 const MANIFEST: ModuleManifest = {
   id: 'app-search',

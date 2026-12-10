@@ -4,7 +4,7 @@ import {
   cleanNotificationLink,
   readNotificationButtons
 } from '../src/shared/notifications.ts'
-import { windowsToastXml } from '../src/main/modules/notifications/toast-xml.ts'
+import { windowsToastXml } from '../src/main/modules/notifications/pure/toast-xml.ts'
 
 const CLAUDE = 'claude://claude.ai/epitaxy/local_abc'
 

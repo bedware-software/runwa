@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { aliasFor, dedupeByName, type DedupeEntry } from '../src/main/modules/app-search/dedupe.ts'
+import { aliasFor, dedupeByName, type DedupeEntry } from '../src/main/modules/app-search/pure/dedupe.ts'
 
 const LNK_DIR = 'C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\'
 

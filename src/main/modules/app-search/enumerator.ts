@@ -3,7 +3,7 @@ import { shell } from 'electron'
 import fs from 'fs/promises'
 import os from 'os'
 import path from 'path'
-import { dedupeByName } from './dedupe'
+import { dedupeByName } from './pure/dedupe'
 
 /**
  * A launchable installed app. One of `filePath` or `uwpAppId` is set:

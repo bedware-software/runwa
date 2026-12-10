@@ -1,6 +1,9 @@
 /**
  * Name-collision rules for the app index. Kept free of Electron imports so
- * the rules can be tested with plain `node --test`.
+ * the rules can be tested with plain `node --test`. The package.json next to
+ * this file tells that Node these files are ES modules; it lives in this
+ * folder only, since it also makes the bundler import CommonJS packages the
+ * way Node does, and the rest of app-search imports fuse.js.
  */
 
 /** The fields of `AppEntry` these rules look at. */

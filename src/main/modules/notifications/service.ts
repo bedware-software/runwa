@@ -11,7 +11,7 @@ import {
 import { desktopHintWindow } from '../../desktop-hint-window'
 import { settingsStore } from '../../settings-store'
 import { NotificationInbox } from './inbox'
-import { windowsToastXml } from './toast-xml'
+import { windowsToastXml } from './pure/toast-xml'
 
 /** What a click does: `--open` and `--button` of `runwa-notify`. */
 export interface NotificationLinks {
