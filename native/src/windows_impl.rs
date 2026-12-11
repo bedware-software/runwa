@@ -1,4 +1,4 @@
-use crate::{FocusTopmostResult, NativeWindow, WindowIcon};
+use crate::{FocusTopmostResult, NativeWindow, PhysicalModifiers, WindowIcon};
 use std::cell::OnceCell;
 use std::ffi::c_void;
 use windows::core::{PCWSTR, PWSTR};
@@ -1520,5 +1520,20 @@ mod desktop_color_tests {
         for value in ["FFFFFF", "#FFF", "#GG0000", "#00000000", ""] {
             assert!(parse_desktop_color(value).is_err(), "{value:?}");
         }
+    }
+}
+
+/// Physical modifier state via `GetAsyncKeyState` (high bit = down). The
+/// generic VK_SHIFT / VK_CONTROL / VK_MENU cover both sides; Win has none.
+pub fn physical_modifiers() -> PhysicalModifiers {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        GetAsyncKeyState, VIRTUAL_KEY, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
+    };
+    let down = |vk: VIRTUAL_KEY| unsafe { (GetAsyncKeyState(vk.0 as i32) as u16 & 0x8000) != 0 };
+    PhysicalModifiers {
+        shift: down(VK_SHIFT),
+        ctrl: down(VK_CONTROL),
+        alt: down(VK_MENU),
+        meta: down(VK_LWIN) || down(VK_RWIN),
     }
 }

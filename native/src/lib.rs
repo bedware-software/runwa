@@ -364,6 +364,32 @@ pub fn get_file_icon(path: String, icon_index: Option<i32>) -> napi::Result<Opti
     }
 }
 
+/// Which modifiers are physically held right now, as Windows sees them.
+#[napi(object)]
+pub struct PhysicalModifiers {
+    pub shift: bool,
+    pub ctrl: bool,
+    pub alt: bool,
+    pub meta: bool,
+}
+
+/// Windows-only: the real modifier state (`GetAsyncKeyState`), either side.
+/// The hotstrings bridge checks libuiohook's own modifier mask against it:
+/// a key released on the secure desktop (Ctrl+Alt+Del, Win+L) never reaches
+/// libuiohook's hook, so its mask keeps the key held until the hook restarts.
+/// `None` elsewhere: macOS reads the flags from each event.
+#[napi]
+pub fn get_physical_modifiers() -> Option<PhysicalModifiers> {
+    #[cfg(target_os = "windows")]
+    {
+        Some(windows_impl::physical_modifiers())
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        None
+    }
+}
+
 /// Windows-only: true when runwa is running with an elevated (administrator)
 /// token. Everything a process launches inherits its token, so the app
 /// launcher has to know this to decide whether it must actively drop back to

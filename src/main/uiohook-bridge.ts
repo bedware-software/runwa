@@ -1,5 +1,11 @@
 import { app, powerMonitor } from 'electron'
 import { createRequire } from 'module'
+import path from 'path'
+import {
+  StuckModifierTracker,
+  withoutPhantom,
+  type PhysicalModifiers
+} from './uiohook-pure/stuck-modifiers'
 
 /**
  * Thin wrapper around `uiohook-napi`: the keystroke stream hotstrings match
@@ -211,6 +217,38 @@ export function simulatePaste(): boolean {
 }
 
 /**
+ * Windows: the real modifier state from runwa-native, or null when the addon
+ * is missing or predates `getPhysicalModifiers` (the check is then skipped).
+ * Same addon path as `elevation.ts`; `require` caches the binary.
+ */
+let readPhysicalModifiers: (() => PhysicalModifiers | null) | null | undefined
+function physicalModifiers(): PhysicalModifiers | null {
+  if (readPhysicalModifiers === undefined) {
+    readPhysicalModifiers = null
+    if (process.platform === 'win32') {
+      const nativePath = app.isPackaged
+        ? path.join(process.resourcesPath, 'native')
+        : path.join(app.getAppPath(), 'native')
+      try {
+        const mod = nodeRequire(nativePath) as {
+          getPhysicalModifiers?: () => PhysicalModifiers | null
+        }
+        if (typeof mod.getPhysicalModifiers === 'function') {
+          readPhysicalModifiers = mod.getPhysicalModifiers
+        }
+      } catch (err) {
+        console.warn('[uiohook-bridge] runwa-native not loaded, no stuck-modifier check:', err)
+      }
+    }
+  }
+  try {
+    return readPhysicalModifiers ? readPhysicalModifiers() : null
+  } catch {
+    return null
+  }
+}
+
+/**
  * Single dispatcher singleton. Starting/stopping `uIOhook` is a process-wide
  * operation, so every subscriber shares one keydown listener.
  */
@@ -219,6 +257,7 @@ class UiohookBridge {
   private started = false
   private onKeyDown: ((e: UiohookKeyboardEvent) => void) | null = null
   private sessionWatchInstalled = false
+  private stuckTracker = new StuckModifierTracker()
 
   /**
    * Subscribe to every raw keydown event (no chord filtering). Used by the
@@ -317,7 +356,9 @@ class UiohookBridge {
 
   private ensureStarted(mod: UiohookModule): void {
     if (this.started) return
-    this.onKeyDown = (e: UiohookKeyboardEvent): void => {
+    this.stuckTracker.reset()
+    this.onKeyDown = (raw: UiohookKeyboardEvent): void => {
+      const e = this.unstick(raw)
       // Snapshot the raw subscriber list so an in-handler unsubscribe
       // (e.g. hotstrings module ejecting itself on a disable) doesn't
       // mutate the array mid-iteration.
@@ -359,7 +400,8 @@ class UiohookBridge {
    * libuiohook re-reads the real state (GetAsyncKeyState) only when it starts,
    * or when UIPI blocks it from the foreground window, which never happens
    * while Runwa runs elevated. So the hook is restarted on unlock and on
-   * resume. macOS reads the flags from each event and needs none of this.
+   * resume; `unstick` covers the rest (Ctrl+Alt+Del then Cancel fires
+   * neither). macOS reads the flags from each event and needs none of this.
    */
   private watchSessionChanges(): void {
     if (process.platform !== 'win32' || this.sessionWatchInstalled) return
@@ -370,6 +412,29 @@ class UiohookBridge {
     }
     if (app.isReady()) install()
     else void app.whenReady().then(install)
+  }
+
+  /**
+   * Windows: catch a modifier libuiohook still thinks is held when no
+   * unlock or resume comes to restart the hook - Ctrl+Alt+Del then Cancel,
+   * or any other key-up lost on the secure desktop. Only events that carry a
+   * modifier are checked. On the second mismatch in a row the event goes on
+   * with the stuck flags cleared and the hook restarts, so the mask is right
+   * again from the next keystroke. See `uiohook-pure/stuck-modifiers.ts`.
+   */
+  private unstick(e: UiohookKeyboardEvent): UiohookKeyboardEvent {
+    if (process.platform !== 'win32') return e
+    if (!e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey) {
+      this.stuckTracker.reset()
+      return e
+    }
+    const real = physicalModifiers()
+    if (!real) return e
+    const verdict = this.stuckTracker.check(e, real)
+    if (verdict.kind !== 'stuck') return e
+    // Not from inside the hook's own callback: restart on the next tick.
+    setTimeout(() => this.restartHook('stuck modifier'), 0)
+    return withoutPhantom(e, verdict.phantom)
   }
 
   /** Stop and start uIOhook so libuiohook re-reads the modifier state. */
