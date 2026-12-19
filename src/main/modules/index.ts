@@ -10,6 +10,7 @@ import { createAutoDarkModeModule } from './auto-dark-mode'
 import { createFree3RemoteModule } from './free3-remote'
 import { createNotificationsModule } from './notifications'
 import { createRouteCheckModule } from './route-check'
+import { createCloudSyncModule } from './cloud-sync'
 
 /**
  * Hard-coded module registration. Adding a new module is a one-file change:
@@ -20,7 +21,7 @@ import { createRouteCheckModule } from './route-check'
  * settings sidebar show. User-facing launchers first (app-search,
  * window-switcher, command-palette), then the background services
  * (keyboard-remap, hotstrings), then settings-only / hotkey utilities
- * (user-commands, auto-dark-mode, free3-remote, notifications) in the
+ * (user-commands, auto-dark-mode, free3-remote, notifications, cloud-sync) in the
  * Other group. Route Check is a palette tool and sits with Flashcards there.
  */
 export async function registerModules(): Promise<void> {
@@ -38,6 +39,7 @@ export async function registerModules(): Promise<void> {
   const autoDarkMode = createAutoDarkModeModule()
   const free3Remote = createFree3RemoteModule()
   const notificationsModule = createNotificationsModule()
+  const cloudSync = createCloudSyncModule()
 
   const otherModules = [
     appSearch,
@@ -49,7 +51,8 @@ export async function registerModules(): Promise<void> {
     hotstrings,
     autoDarkMode,
     free3Remote,
-    notificationsModule
+    notificationsModule,
+    cloudSync
   ].map((m) => ({
     id: m.manifest.id,
     name: m.manifest.name,
@@ -69,5 +72,6 @@ export async function registerModules(): Promise<void> {
   moduleRegistry.register(autoDarkMode)
   moduleRegistry.register(free3Remote)
   moduleRegistry.register(notificationsModule)
+  moduleRegistry.register(cloudSync)
   // Future: files, calculator, clipboard, web search, …
 }

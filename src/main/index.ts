@@ -17,6 +17,7 @@ import { autoDarkModeService } from './modules/auto-dark-mode/service'
 import { notifications } from './modules/notifications/service'
 import { flashcardsStore } from './modules/flashcards/store'
 import { userCommandsStore } from './modules/user-commands/store'
+import { cloudSyncService } from './modules/cloud-sync/service'
 import { fullscreenBypassStore } from './modules/keyboard-remap/fullscreen-bypass-store'
 import { windowIgnoreStore } from './modules/window-switcher/ignore-store'
 import { initAutoUpdater } from './auto-update'
@@ -251,6 +252,10 @@ app.whenReady().then(async () => {
     hotstringService.reconfigure(next.rules, next.enabled)
   })
 
+  // 9b. Cloud Sync — reconciles with the sync folder now and watches it. After every
+  //     store it reads is initialised and the modules have seeded their settings.
+  cloudSyncService.start()
+
   // 10. Auto-update. Kicks off a background check against the GitHub
   //     Releases publish target configured in electron-builder.yml and
   //     schedules periodic re-checks. No-op in unpackaged dev runs.
@@ -304,6 +309,12 @@ app.on('will-quit', () => {
     console.log('[shutdown] hotkeyManager.dispose OK')
   } catch (err) {
     console.warn('[shutdown] hotkeyManager.dispose threw:', err)
+  }
+  try {
+    // First: its pending pushes read the stores, and are written synchronously.
+    cloudSyncService.stop()
+  } catch (err) {
+    console.warn('[shutdown] cloudSyncService.stop threw:', err)
   }
   try {
     console.log('[shutdown] keyboardRemapService.stop…')

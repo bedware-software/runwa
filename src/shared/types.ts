@@ -949,6 +949,12 @@ export interface ElectronAPI {
 
   /** Drop the custom folder and go back to `<userData>/decks`. */
   flashcardsResetDecksFolder: () => Promise<FlashcardsDecksFolderView>
+  cloudSyncGetInfo: () => Promise<import('./cloud-sync').CloudSyncInfo>
+  /** Native picker, then main's checks and questions; null when nothing was chosen. */
+  cloudSyncChooseFolder: () => Promise<import('./cloud-sync').CloudSyncInfo | null>
+  cloudSyncUseSuggestedFolder: () => Promise<import('./cloud-sync').CloudSyncInfo | null>
+  cloudSyncNow: () => Promise<import('./cloud-sync').CloudSyncInfo>
+  cloudSyncOpenFolder: () => Promise<void>
 
   // Auto-update: getter + push-update subscription.
   checkForUpdates: () => Promise<void>
@@ -1008,6 +1014,9 @@ export interface ElectronAPI {
     cb: (processes: string[]) => void
   ) => () => void
 
+  onCloudSyncStatus: (cb: (info: import('./cloud-sync').CloudSyncInfo) => void) => () => void
+  /** The command list changed in main — today only when Cloud Sync applied another device's. */
+  onUserCommandsChanged: (cb: (commands: UserCommand[]) => void) => () => void
   onSettingsChanged: (cb: (settings: Settings) => void) => () => void
   /**
    * Main asks the settings renderer to switch to a specific tab. Fired when

@@ -17,6 +17,8 @@ import { Free3RemoteSection } from './Free3RemoteSection'
 import { WindowSwitcherIgnoreSection } from './WindowSwitcherIgnoreSection'
 import { ModuleLockContext } from './module-lock'
 import { NotificationsSection } from './NotificationsSection'
+import { CloudSyncSection } from './CloudSyncSection'
+import { CLOUD_SYNC_ID } from '@shared/cloud-sync'
 import { NOTIFICATIONS_ID } from '@shared/notifications'
 import { FREE3_ID } from '@shared/free3-remote'
 
@@ -28,7 +30,7 @@ interface Props {
  * Modules whose config fields are edited by a purpose-built section below
  * instead of the generic field list.
  */
-const CUSTOM_CONFIG_MODULE_IDS = new Set(['auto-dark-mode', FREE3_ID])
+const CUSTOM_CONFIG_MODULE_IDS = new Set(['auto-dark-mode', FREE3_ID, CLOUD_SYNC_ID])
 
 /**
  * Chords from keyboard-rules.yaml whose `open_module` rule opens `moduleId`
@@ -215,6 +217,8 @@ export function ModulePanel({ moduleId }: Props) {
       {module.id === FREE3_ID && <Free3RemoteSection />}
 
       {module.id === NOTIFICATIONS_ID && <NotificationsSection />}
+
+      {module.id === CLOUD_SYNC_ID && <CloudSyncSection />}
 
       {module.id === 'flashcards' && <FlashcardsLlmPromptSection />}
 

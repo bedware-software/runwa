@@ -18,19 +18,20 @@ import { DEFAULT_SETTINGS } from '@shared/types'
  */
 /**
  * How many 'change' listeners the store expects at most. Node's default of
- * 10 is below what a normal run holds: startup adds 10 process-lifetime
+ * 10 is below what a normal run holds: startup adds 11 process-lifetime
  * listeners, one each from the module registry, Notifications, Auto Dark
  * Mode, the renderer broadcast, the tray, the hotkey manager, the
- * Keyboard Remap service (while enabled), and three in index.ts (Keyboard
- * Remap and Hotstrings toggles, start-at-login). The Settings window adds one
- * more while it is open and removes it on close. The palette window has none.
+ * Keyboard Remap service (while enabled), Cloud Sync, and three in index.ts
+ * (Keyboard Remap and Hotstrings toggles, start-at-login). The Settings window
+ * adds one more while it is open and removes it on close. The palette window
+ * has none.
  *
- * Kept a little above that peak of 11, not lifted to Infinity, so a real leak
+ * Kept a little above that peak of 12, not lifted to Infinity, so a real leak
  * still shows: a listener added on every window open or module restart passes
  * the limit after a few repeats, and Node logs MaxListenersExceededWarning
  * again. A new long-lived subscriber means raising this number on purpose.
  */
-const MAX_CHANGE_LISTENERS = 15
+const MAX_CHANGE_LISTENERS = 16
 
 class SettingsStore extends EventEmitter {
   private store: Store<Settings> | null = null

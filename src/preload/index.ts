@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type { NotificationsCliInfo } from '@shared/notifications'
+import type { CloudSyncInfo } from '@shared/cloud-sync'
 import type {
   AppInfo,
   DesktopHintPayload,
@@ -190,6 +191,13 @@ const api: ElectronAPI = {
     ipcRenderer.invoke('flashcards:choose-decks-folder'),
   flashcardsResetDecksFolder: (): Promise<FlashcardsDecksFolderView> =>
     ipcRenderer.invoke('flashcards:reset-decks-folder'),
+  cloudSyncGetInfo: (): Promise<CloudSyncInfo> => ipcRenderer.invoke('cloud-sync:get-info'),
+  cloudSyncChooseFolder: (): Promise<CloudSyncInfo | null> =>
+    ipcRenderer.invoke('cloud-sync:choose-folder'),
+  cloudSyncUseSuggestedFolder: (): Promise<CloudSyncInfo | null> =>
+    ipcRenderer.invoke('cloud-sync:use-suggested-folder'),
+  cloudSyncNow: (): Promise<CloudSyncInfo> => ipcRenderer.invoke('cloud-sync:sync-now'),
+  cloudSyncOpenFolder: (): Promise<void> => ipcRenderer.invoke('cloud-sync:open-folder'),
 
   // Auto-update: trigger a check + poll current state. Push updates
   // stream over the `app:update-status` channel via the subscription
@@ -264,6 +272,26 @@ const api: ElectronAPI = {
     ipcRenderer.on('keyboard-remap:fullscreen-bypass-changed', listener)
     return () => {
       ipcRenderer.removeListener('keyboard-remap:fullscreen-bypass-changed', listener)
+    }
+  },
+
+  onCloudSyncStatus: (cb: (info: CloudSyncInfo) => void) => {
+    const listener = (_e: Electron.IpcRendererEvent, info: CloudSyncInfo): void => {
+      cb(info)
+    }
+    ipcRenderer.on('cloud-sync:status', listener)
+    return () => {
+      ipcRenderer.removeListener('cloud-sync:status', listener)
+    }
+  },
+
+  onUserCommandsChanged: (cb: (commands: UserCommand[]) => void) => {
+    const listener = (_e: Electron.IpcRendererEvent, commands: UserCommand[]): void => {
+      cb(commands)
+    }
+    ipcRenderer.on('user-commands:changed', listener)
+    return () => {
+      ipcRenderer.removeListener('user-commands:changed', listener)
     }
   },
 

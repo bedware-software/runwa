@@ -81,7 +81,7 @@ An alias is a short string attached to one result. Typing it exactly runs that r
 
 ## Modules
 
-Modules are switched on and off in Settings. On a fresh install App Search, Window Switcher, Command Palette, User Commands, Flashcards, Route Check, Keyboard Remap, Auto Dark Mode and Notifications are on; Hotstrings and Free3 Remote are off.
+Modules are switched on and off in Settings. On a fresh install App Search, Window Switcher, Command Palette, User Commands, Flashcards, Route Check, Keyboard Remap, Auto Dark Mode and Notifications are on; Hotstrings, Free3 Remote and Cloud Sync are off.
 
 ### App Search
 
@@ -239,6 +239,15 @@ runwa-notify --text "Finished in 74 s" [--title "Build"] [--duration 4000]
 - Runwa must be running with the Notifications module on.
 - It ships as `runwa-notify.cmd` on Windows and a `runwa-notify` shell script on macOS. It is not added to `PATH`; the module's settings show the full path and a ready-to-paste example, each with a Copy button.
 - Limits: title 80 characters and text 300 (longer ones are cut), button text 24, a link 2048, duration between 1 and 30 seconds, source up to 40 characters from `A-Z a-z 0-9 _ . -`, at most 10 notifications per 10 seconds. A request file over 8 KB, one that does not parse, or one over the rate limit is dropped silently.
+
+### Cloud Sync
+
+Keeps user commands, module settings and hotstrings the same on every computer, through a folder that iCloud Drive, Dropbox, OneDrive or Google Drive already syncs. Runwa never talks to the cloud itself.
+
+- **Folder.** *Use iCloud Drive* (when it is installed) picks `Runwa Sync` at its root; *Choose folder…* takes any other. Pick the same folder on every computer. A drive's top, the home folder and Runwa's own data folder are refused; a folder that already holds other files gets the offer of a `Runwa Sync` folder inside it.
+- **What syncs.** Each kind has its own checkbox. User commands and module settings (which modules are on, hotkeys, aliases, options) are shared only between computers on the same system, Mac with Mac and Windows with Windows, since shell commands and hotkeys differ between them. Hotstring rules are shared by all. The decks folder and Cloud Sync's own settings stay on each computer.
+- **How.** Each computer writes its own file per kind into the folder and reads the others'. The newest copy wins; a computer that joins takes the copy already in the folder. Changes go out half a second after they are made and come in as soon as the cloud client delivers them. Copies a cloud client forks on a conflict are read and cleaned up.
+- Edits made by hand in the user commands JSON file go out with the next change or *Sync now*.
 
 ## Settings
 

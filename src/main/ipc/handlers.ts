@@ -50,6 +50,16 @@ import { windowIgnoreStore } from '../modules/window-switcher/ignore-store'
 import { qualityFromAnswer } from '../modules/flashcards/srs'
 import { free3Status, free3Write } from '../modules/free3-remote/remote'
 import { notificationsCliInfo } from '../modules/notifications'
+import type { CloudSyncInfo } from '@shared/cloud-sync'
+import {
+  getSyncInfo,
+  isUsableDir,
+  onSyncStatus,
+  restartSync,
+  setSyncFolder,
+  syncNow
+} from '../modules/cloud-sync/engine'
+import { settleSyncFolder } from '../modules/cloud-sync/folder'
 import { checkForUpdatesNow, getUpdateStatus, installUpdateNow } from '../auto-update'
 import { forceKillSelf, logProcessSnapshot } from '../process-utils'
 import {
@@ -624,6 +634,70 @@ export function registerIpcHandlers(): void {
       return flashcardsService.decksFolderView()
     }
   )
+
+  // Cloud Sync — only the Settings window may point the sync at a folder.
+  const settingsSender = (event: Electron.IpcMainInvokeEvent): BrowserWindow => {
+    const win = settingsWindow.getBrowserWindow()
+    assertSenderWindow(event, win, 'Cloud Sync setup')
+    return win!
+  }
+  const useSyncFolder = async (
+    win: BrowserWindow,
+    picked: string
+  ): Promise<CloudSyncInfo | null> => {
+    const folder = await settleSyncFolder(win, picked)
+    if (!folder) return null
+    setSyncFolder(folder)
+    await restartSync()
+    return getSyncInfo()
+  }
+
+  ipcMain.handle('cloud-sync:get-info', async (): Promise<CloudSyncInfo> => getSyncInfo())
+
+  ipcMain.handle('cloud-sync:choose-folder', async (event): Promise<CloudSyncInfo | null> => {
+    const win = settingsSender(event)
+    const current = getSyncInfo().folderPath
+    const options: OpenDialogOptions = {
+      title: 'Choose sync folder',
+      message:
+        'Pick a folder inside iCloud Drive, Dropbox, OneDrive or Google Drive. Runwa keeps its sync files straight in it.',
+      properties: ['openDirectory', 'createDirectory'],
+      ...(current ? { defaultPath: current } : {})
+    }
+    const picked = await dialog.showOpenDialog(win, options)
+    const target = picked.filePaths[0]
+    if (picked.canceled || !target) return null
+    return useSyncFolder(win, target)
+  })
+
+  // The iCloud Drive default, without the picker. The path is main's own, never the renderer's.
+  ipcMain.handle('cloud-sync:use-suggested-folder', async (event): Promise<CloudSyncInfo | null> => {
+    const win = settingsSender(event)
+    const suggested = getSyncInfo().suggestedFolder
+    return suggested ? useSyncFolder(win, suggested) : null
+  })
+
+  ipcMain.handle('cloud-sync:sync-now', async (event): Promise<CloudSyncInfo> => {
+    settingsSender(event)
+    return syncNow()
+  })
+
+  ipcMain.handle('cloud-sync:open-folder', async (event): Promise<void> => {
+    settingsSender(event)
+    const folder = getSyncInfo().folderPath
+    if (isUsableDir(folder)) await shell.openPath(folder)
+  })
+
+  onSyncStatus((info) => {
+    const win = settingsWindow.getBrowserWindow()
+    if (win && !win.isDestroyed()) win.webContents.send('cloud-sync:status', info)
+  })
+
+  // A synced list arriving while the User Commands page is open.
+  userCommandsStore.onChange((commands) => {
+    const win = settingsWindow.getBrowserWindow()
+    if (win && !win.isDestroyed()) win.webContents.send('user-commands:changed', commands)
+  })
 
   // macOS permission status surface for the settings UI. Returns null on
   // platforms that don't gate our native calls behind TCC — the renderer

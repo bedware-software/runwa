@@ -245,6 +245,30 @@ class UserCommandsStore {
     return this.store
   }
 
+  private listeners = new Set<(commands: UserCommand[]) => void>()
+
+  /** Every write made through this store. Edits made by hand in the JSON file are not seen. */
+  onChange(listener: (commands: UserCommand[]) => void): void {
+    this.listeners.add(listener)
+  }
+
+  private save(commands: UserCommand[]): void {
+    this.ensureInit().store = { commands }
+    for (const listener of this.listeners) {
+      try {
+        listener(commands.map((command) => ({ ...command })))
+      } catch (err) {
+        console.warn('[user-commands] change listener failed', err)
+      }
+    }
+  }
+
+  /** Cloud Sync's apply: take another device's list whole, through the same sanitising a
+   * hand-edited file gets. */
+  replaceAll(value: unknown): void {
+    this.save(sanitiseCommands(value))
+  }
+
   /** The JSON file the commands live in — what Settings' Edit button opens. */
   filePath(): string {
     return this.ensureInit().path
@@ -287,7 +311,7 @@ class UserCommandsStore {
       }
       settingsStore.patchModuleAlias(COMMAND_PALETTE_ID, itemId, null)
     }
-    this.ensureInit().store = { commands }
+    this.save(commands)
   }
 
   list(): UserCommand[] {
@@ -310,7 +334,7 @@ class UserCommandsStore {
     assertAliasIsFree(commands, nextCommand.appScope, nextCommand.alias)
 
     commands.push({ id: randomUUID(), ...nextCommand })
-    this.ensureInit().store = { commands }
+    this.save(commands)
     return commands.map((command) => ({ ...command }))
   }
 
@@ -333,7 +357,7 @@ class UserCommandsStore {
     assertAliasIsFree(commands, nextCommand.appScope, nextCommand.alias, id)
 
     commands[index] = { id, ...nextCommand }
-    this.ensureInit().store = { commands }
+    this.save(commands)
     return commands.map((command) => ({ ...command }))
   }
 
@@ -353,14 +377,14 @@ class UserCommandsStore {
     assertAliasIsFree(commands, command.appScope, alias, id)
     if (alias) command.alias = alias
     else delete command.alias
-    this.ensureInit().store = { commands }
+    this.save(commands)
     return commands.map((candidate) => ({ ...candidate }))
   }
 
   remove(commandId: unknown): UserCommand[] {
     const id = parseCommandId(commandId)
     const commands = this.list().filter((command) => command.id !== id)
-    this.ensureInit().store = { commands }
+    this.save(commands)
     return commands.map((command) => ({ ...command }))
   }
 }

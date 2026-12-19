@@ -150,6 +150,9 @@ export function UserCommandsSection() {
     return () => window.removeEventListener('focus', onFocus)
   }, [])
 
+  // Cloud Sync applying another computer's list while this page is open.
+  useEffect(() => window.electronAPI.onUserCommandsChanged(setCommands), [])
+
   useEffect(() => {
     void window.electronAPI
       .userCommandsFilePath()

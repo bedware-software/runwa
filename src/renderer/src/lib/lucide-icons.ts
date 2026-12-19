@@ -10,6 +10,7 @@ import CircleX from 'lucide-react/icons/circle-x'
 import Circle from 'lucide-react/icons/circle'
 import Clipboard from 'lucide-react/icons/clipboard'
 import Clock from 'lucide-react/icons/clock'
+import Cloud from 'lucide-react/icons/cloud'
 import CornerDownLeft from 'lucide-react/icons/corner-down-left'
 import Download from 'lucide-react/icons/download'
 import EyeOff from 'lucide-react/icons/eye-off'
@@ -61,6 +62,7 @@ const ICONS_BY_HINT = {
   'check-circle-2': CheckCircle2,
   'circle-x': CircleX,
   clock: Clock,
+  cloud: Cloud,
   'folder-open': FolderOpen,
   'gamepad-2': Gamepad2,
   globe: Globe,
