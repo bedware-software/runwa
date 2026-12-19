@@ -187,10 +187,6 @@ const api: ElectronAPI = {
     ipcRenderer.invoke('flashcards:reset-deck', deckId),
   flashcardsGetDecksFolder: (): Promise<FlashcardsDecksFolderView> =>
     ipcRenderer.invoke('flashcards:get-decks-folder'),
-  flashcardsChooseDecksFolder: (): Promise<FlashcardsDecksFolderView | null> =>
-    ipcRenderer.invoke('flashcards:choose-decks-folder'),
-  flashcardsResetDecksFolder: (): Promise<FlashcardsDecksFolderView> =>
-    ipcRenderer.invoke('flashcards:reset-decks-folder'),
   cloudSyncGetInfo: (): Promise<CloudSyncInfo> => ipcRenderer.invoke('cloud-sync:get-info'),
   cloudSyncChooseFolder: (): Promise<CloudSyncInfo | null> =>
     ipcRenderer.invoke('cloud-sync:choose-folder'),

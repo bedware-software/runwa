@@ -9,7 +9,7 @@ import {
 import { useSettingsStore } from '@/store/settings-store'
 import { applyTheme } from '@/lib/theme'
 import { syncWindowBorder } from '@/lib/window-border'
-import { Sidebar, settingsTabOrder, type SettingsTab } from './Sidebar'
+import { PREFERENCES_TITLE, Sidebar, settingsTabOrder, type SettingsTab } from './Sidebar'
 import { SettingsTitleBar } from './SettingsTitleBar'
 import { GeneralPanel } from './GeneralPanel'
 import { AboutPanel } from './AboutPanel'
@@ -20,7 +20,7 @@ import { ModulePanel } from './ModulesPanel'
  * main deep-links a freshly-opened window to a specific pane (e.g. the
  * tray's "About" / "Check for updates" entries). We parse it at mount
  * time so the first render already shows the right tab without a flash
- * of "General".
+ * of Preferences.
  */
 function initialTabFromHash(): SettingsTab {
   const hash = window.location.hash.replace(/^#/, '')
@@ -75,7 +75,7 @@ export function SettingsApp() {
         id: t,
         name:
           t === 'general'
-            ? 'General'
+            ? PREFERENCES_TITLE
             : t === 'about'
               ? 'About'
               : (modules.find((m) => `module:${m.id}` === t)?.name ?? t)

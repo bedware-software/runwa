@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Button, ConfirmDialog, InputField, Label, LinkButton, SectionTitle } from '@bedware/ui'
+import { Button, ConfirmDialog, InputField, Label, SectionTitle } from '@bedware/ui'
 import {
   Check,
   Clipboard,
   FolderOpen,
-  FolderPen,
   Pencil,
   RefreshCw,
   RotateCcw
@@ -157,42 +156,44 @@ export function FlashcardsLlmPromptSection() {
 }
 
 /**
- * Where decks are read from: the default `<userData>/decks`, or a folder
- * the user picked — typically a Dropbox / OneDrive folder so decks sync
- * between machines. Picking and the copy-decks-over prompt are native
- * dialogs owned by main.
+ * Where decks are read from. Cloud Sync owns where that is: `<sync folder>/decks` while it
+ * syncs Flashcards, the local folder otherwise.
  */
 function DecksFolderSection() {
   const [view, setView] = useState<FlashcardsDecksFolderView | null>(null)
 
   useEffect(() => {
     let cancelled = false
-    void window.electronAPI.flashcardsGetDecksFolder().then((next) => {
-      if (!cancelled) setView(next)
-    })
+    const load = (): void => {
+      void window.electronAPI.flashcardsGetDecksFolder().then((next) => {
+        if (!cancelled) setView(next)
+      })
+    }
+    load()
+    // Cloud Sync may be switched on in its own page while this one stays mounted.
+    const off = window.electronAPI.onCloudSyncStatus(load)
     return () => {
       cancelled = true
+      off()
     }
-  }, [])
-
-  const onChoose = useCallback(async () => {
-    const next = await window.electronAPI.flashcardsChooseDecksFolder()
-    if (next) setView(next)
-  }, [])
-
-  const onUseDefault = useCallback(async () => {
-    setView(await window.electronAPI.flashcardsResetDecksFolder())
   }, [])
 
   return (
     <div>
       <Label
         description={
-          <>
-            One <code>.md</code> file per deck — format under <em>Deck files</em>{' '}
-            below. Pick a Dropbox or OneDrive folder to sync decks between
-            machines.
-          </>
+          view?.synced ? (
+            <>
+              One <code>.md</code> file per deck — format under <em>Deck files</em> below.
+              Cloud Sync carries the decks and your review progress to your other computers.
+            </>
+          ) : (
+            <>
+              One <code>.md</code> file per deck — format under <em>Deck files</em> below. To
+              have decks and review progress on every computer, turn on <em>Cloud Sync</em>{' '}
+              with <em>Flashcards</em> checked.
+            </>
+          )
         }
       >
         Decks folder
@@ -217,13 +218,6 @@ function DecksFolderSection() {
         >
           Open
         </Button>
-        <Button data-vim-item="fc:220"
-          onClick={() => void onChoose()}
-          icon={<FolderPen size={12} />}
-          className="shrink-0"
-        >
-          Change…
-        </Button>
         <Button data-vim-item="fc:227"
           onClick={() => void window.electronAPI.modulesAction(MODULE_ID, ACTION_RELOAD_DECKS)}
           title="Re-read every deck file. Files reload on their own when their mtime changes; this is for tools that preserve mtimes."
@@ -233,16 +227,6 @@ function DecksFolderSection() {
           Reload
         </Button>
       </div>
-      {view && !view.isDefault && (
-        <div className="mt-2 text-xs text-muted-foreground flex items-center gap-2 min-w-0">
-          <span className="truncate">
-            Default: <span className="font-mono">{view.defaultFolder}</span>
-          </span>
-          <LinkButton data-vim-item="fc:241" onClick={() => void onUseDefault()} className="shrink-0">
-            Use default
-          </LinkButton>
-        </div>
-      )}
     </div>
   )
 }

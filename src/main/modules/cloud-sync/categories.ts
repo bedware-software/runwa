@@ -4,13 +4,24 @@ import type { ModuleConfigValue, ModuleSettings, Settings } from '@shared/types'
 import { CLOUD_SYNC_ID } from '@shared/cloud-sync'
 import { settingsStore } from '../../settings-store'
 import { userCommandsStore } from '../user-commands/store'
+import { flashcardsStore } from '../flashcards/store'
+import { flashcardsService } from '../flashcards/service'
 import { HOTSTRINGS_RULES_KEY } from '../hotstrings'
-import { notifyCloudChange, registerSyncCategory } from './engine'
+import {
+  decksAdoptedFor,
+  getSyncInfo,
+  markDecksAdopted,
+  notifyCloudChange,
+  onSyncStarted,
+  registerSyncCategory,
+  syncedDecksFolder
+} from './engine'
 
 const HOTSTRINGS_ID = 'hotstrings'
 
 /**
- * Module config keys that stay on this machine. The decks folder is a path on this disk,
+ * Module config keys that stay on this machine. `decksFolder` is the pre-Cloud-Sync decks
+ * folder, a path on this disk (see flashcards/service.ts),
  * Free3's `written` mirrors what this machine flashed to its remote, and the hotstring rules
  * travel in their own category — shared by every OS, unlike the rest of the module settings.
  */
@@ -98,7 +109,29 @@ export function registerCloudSyncCategories(): void {
   })
   registerSyncCategory('modules', { perOs: true, read: readModules, write: writeModules })
   registerSyncCategory('hotstrings', { perOs: false, read: readHotstrings, write: writeHotstrings })
+  // Only the progress travels as an envelope; deck files sit in <sync folder>/decks, where the
+  // cloud client carries them like any other file (flashcards/service.ts reads them there).
+  registerSyncCategory('flashcards', {
+    perOs: false,
+    merge: true,
+    read: () => flashcardsStore.progress(),
+    write: (data) => flashcardsStore.mergeProgress(data)
+  })
 
   userCommandsStore.onChange(() => notifyCloudChange('userCommands'))
+  flashcardsStore.onChange(() => notifyCloudChange('flashcards'))
+  onSyncStarted(adoptDecks)
   // Settings changes reach notifyCloudChange through service.ts's single settings listener.
+}
+
+/** The first time decks sync into a sync folder, this machine's decks are copied in — never
+ * over a deck already there. Once per folder: later, a deck deleted from the synced folder must
+ * not come back from the local copy. */
+function adoptDecks(): void {
+  const target = syncedDecksFolder()
+  const folder = getSyncInfo().folderPath
+  if (!target || decksAdoptedFor() === folder) return
+  const copied = flashcardsService.adoptDecksInto(target)
+  markDecksAdopted(folder)
+  console.log(`[cloud-sync] decks folder adopted: ${copied} copied into ${target}`)
 }

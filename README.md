@@ -143,7 +143,7 @@ Multiple-choice quizzes over Markdown decks, with spaced repetition. Selecting a
 - Card order and option order are shuffled for each session.
 - Quiz keys: `1`–`9` answer, `Enter` reveals the answer, `Space` / `Right` / `W` go to the next card, `Left` / `Backspace` go back, `Esc` returns to the deck list.
 - Deck rows show the number of due cards and how many cards are mature (review interval of 21 days or more).
-- Settings: choose or reset the decks folder (default is `decks` in the settings folder), open it, reload decks.
+- Settings: open the decks folder, reload decks. The folder is `decks` in the settings folder, or `decks` in the sync folder while Cloud Sync syncs Flashcards.
 - Settings also keep an editable prompt file for generating decks with an LLM, with Copy, Edit and Reset buttons.
 
 ### Route Check
@@ -242,11 +242,12 @@ runwa-notify --text "Finished in 74 s" [--title "Build"] [--duration 4000]
 
 ### Cloud Sync
 
-Keeps user commands, module settings and hotstrings the same on every computer, through a folder that iCloud Drive, Dropbox, OneDrive or Google Drive already syncs. Runwa never talks to the cloud itself.
+Keeps user commands, module settings, hotstrings and flashcards the same on every computer, through a folder that iCloud Drive, Dropbox, OneDrive or Google Drive already syncs. Runwa never talks to the cloud itself.
 
 - **Folder.** *Use iCloud Drive* (when it is installed) picks `Runwa Sync` at its root; *Choose folder…* takes any other. Pick the same folder on every computer. A drive's top, the home folder and Runwa's own data folder are refused; a folder that already holds other files gets the offer of a `Runwa Sync` folder inside it.
-- **What syncs.** Each kind has its own checkbox. User commands and module settings (which modules are on, hotkeys, aliases, options) are shared only between computers on the same system, Mac with Mac and Windows with Windows, since shell commands and hotkeys differ between them. Hotstring rules are shared by all. The decks folder and Cloud Sync's own settings stay on each computer.
+- **What syncs.** Each kind has its own checkbox. User commands and module settings (which modules are on, hotkeys, aliases, options) are shared only between computers on the same system, Mac with Mac and Windows with Windows, since shell commands and hotkeys differ between them. Hotstring rules and flashcards are shared by all. Cloud Sync's own settings stay on each computer.
 - **How.** Each computer writes its own file per kind into the folder and reads the others'. The newest copy wins; a computer that joins takes the copy already in the folder. Changes go out half a second after they are made and come in as soon as the cloud client delivers them. Copies a cloud client forks on a conflict are read and cleaned up.
+- **Flashcards.** Decks live in `decks` inside the sync folder and the cloud client carries them as ordinary files; edit them there. The first time, this computer's decks are copied in, never over a deck already there. Review progress is merged card by card: the later answer wins, so reviewing on two computers loses nothing, and *Reset progress* on one resets the deck on all.
 - Edits made by hand in the user commands JSON file go out with the next change or *Sync now*.
 
 ## Settings

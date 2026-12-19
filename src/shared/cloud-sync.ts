@@ -2,13 +2,17 @@
 
 export const CLOUD_SYNC_ID = 'cloud-sync'
 
-export type CloudSyncCategory = 'userCommands' | 'modules' | 'hotstrings'
+export type CloudSyncCategory = 'userCommands' | 'modules' | 'hotstrings' | 'flashcards'
 
 export const CLOUD_SYNC_CATEGORIES: readonly CloudSyncCategory[] = [
   'userCommands',
   'modules',
-  'hotstrings'
+  'hotstrings',
+  'flashcards'
 ] as const
+
+/** Deck files live in this folder inside the sync folder; the cloud client carries them. */
+export const CLOUD_SYNC_DECKS_DIR = 'decks'
 
 /**
  * 'needs-folder': the module is on but no folder is picked yet — nothing

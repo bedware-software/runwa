@@ -19,7 +19,7 @@ import {
   type Theme
 } from '@shared/types'
 import { cn } from '@/lib/utils'
-import { settingsPageNumber } from './Sidebar'
+import { PREFERENCES_TITLE, settingsPageNumber } from './Sidebar'
 
 const THEMES: Array<{ value: Theme; label: string }> = [
   { value: 'system', label: 'System' },
@@ -71,7 +71,7 @@ export function GeneralPanel() {
     <div className="flex flex-col gap-4 max-w-xl">
       <PageHeader
         number={settingsPageNumber('general', modules)}
-        title="General"
+        title={PREFERENCES_TITLE}
         description="How Runwa looks, how the palette behaves and how it starts with your system."
       />
       <div className="flex flex-col gap-8">

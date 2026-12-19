@@ -740,9 +740,8 @@ export interface FlashcardsLlmPromptView {
 export interface FlashcardsDecksFolderView {
   /** Absolute path decks are read from right now. */
   folder: string
-  /** `<userData>/decks` — what Reset to default goes back to. */
-  defaultFolder: string
-  isDefault: boolean
+  /** The folder is `<sync folder>/decks`: Cloud Sync carries the decks and their progress. */
+  synced: boolean
 }
 
 /**
@@ -945,10 +944,8 @@ export interface ElectronAPI {
   /** Folder picker for a custom decks folder. Offers to copy the current
    * decks over when the picked folder has none. Resolves to null when the
    * user cancels. */
-  flashcardsChooseDecksFolder: () => Promise<FlashcardsDecksFolderView | null>
 
   /** Drop the custom folder and go back to `<userData>/decks`. */
-  flashcardsResetDecksFolder: () => Promise<FlashcardsDecksFolderView>
   cloudSyncGetInfo: () => Promise<import('./cloud-sync').CloudSyncInfo>
   /** Native picker, then main's checks and questions; null when nothing was chosen. */
   cloudSyncChooseFolder: () => Promise<import('./cloud-sync').CloudSyncInfo | null>

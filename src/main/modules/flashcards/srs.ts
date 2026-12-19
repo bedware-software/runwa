@@ -17,6 +17,9 @@ export interface CardState {
   reps: number
   lastReview: string // ISO date (YYYY-MM-DD)
   nextReview: string // ISO date (YYYY-MM-DD)
+  /** Epoch ms of the answer. Cloud Sync's per-card merge orders by it: two answers on one day
+   * share lastReview. Absent in states written before it existed. */
+  answeredAt?: number
 }
 
 export type AnswerOutcome = 'correct' | 'incorrect' | 'skipped'

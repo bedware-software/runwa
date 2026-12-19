@@ -10,6 +10,7 @@ import {
 import { VimSectionLetter, type VimMode } from '@bedware/ui/vim-form'
 import { useSettingsStore } from '@/store/settings-store'
 import type { ModuleMeta, SettingsTabId } from '@shared/types'
+import { CLOUD_SYNC_ID } from '@shared/cloud-sync'
 
 export type SettingsTab = SettingsTabId
 
@@ -32,10 +33,23 @@ const KEYBOARD_MODULE_IDS = new Set(['keyboard-remap', 'hotstrings'])
  */
 const OTHER_OVERRIDE_IDS = new Set(['flashcards', 'route-check'])
 
+/**
+ * Modules listed under "General", after Preferences: they act on Runwa as a
+ * whole rather than adding a search or a keyboard service.
+ */
+const GENERAL_MODULE_IDS = new Set([CLOUD_SYNC_ID])
+
+const isGeneralGroup = (m: ModuleMeta): boolean => GENERAL_MODULE_IDS.has(m.id)
 const isSearchGroup = (m: ModuleMeta): boolean =>
-  m.kind === 'search' && !OTHER_OVERRIDE_IDS.has(m.id)
+  m.kind === 'search' && !OTHER_OVERRIDE_IDS.has(m.id) && !isGeneralGroup(m)
 const isKeyboardGroup = (m: ModuleMeta): boolean =>
   m.kind !== 'search' && KEYBOARD_MODULE_IDS.has(m.id)
+const isOtherGroup = (m: ModuleMeta): boolean =>
+  !isGeneralGroup(m) && !isSearchGroup(m) && !isKeyboardGroup(m)
+
+/** The "Preferences" page's name — the `general` tab, kept under that id so
+ * deep links and the screenshot script keep working. */
+export const PREFERENCES_TITLE = 'Preferences'
 
 /**
  * Every tab in the order the sidebar lists them, top to bottom — what the
@@ -45,9 +59,10 @@ export function settingsTabOrder(modules: ModuleMeta[]): SettingsTab[] {
   const tab = (m: ModuleMeta): SettingsTab => `module:${m.id}`
   return [
     'general',
+    ...modules.filter(isGeneralGroup).map(tab),
     ...modules.filter(isSearchGroup).map(tab),
     ...modules.filter(isKeyboardGroup).map(tab),
-    ...modules.filter((m) => !isSearchGroup(m) && !isKeyboardGroup(m)).map(tab),
+    ...modules.filter(isOtherGroup).map(tab),
     'about'
   ]
 }
@@ -84,14 +99,25 @@ export function Sidebar({ current, onChange, letters, mode = null, pending = '' 
   return (
     <aside className="w-56 bg-card border-r border-border p-3 flex flex-col shrink-0">
       <Nav>
+        <NavGroup>General</NavGroup>
         <NavItem
-          icon={<SlidersHorizontal size={16} />}
+          icon={<SlidersHorizontal size={14} />}
           current={current === 'general'}
           onClick={() => onChange('general')}
         >
-          General
+          {PREFERENCES_TITLE}
           {letter('general')}
         </NavItem>
+        {modules.filter(isGeneralGroup).map((m) => (
+          <ModuleItem
+            key={m.id}
+            module={m}
+            current={current}
+            onChange={onChange}
+            onToggle={(id, v) => void setEnabled(id, v)}
+            letter={letter}
+          />
+        ))}
       </Nav>
 
       {modules.length > 0 && (
@@ -129,7 +155,7 @@ export function Sidebar({ current, onChange, letters, mode = null, pending = '' 
           />
           <ModuleGroup
             label="Other"
-            modules={modules.filter((m) => !isSearchGroup(m) && !isKeyboardGroup(m))}
+            modules={modules.filter(isOtherGroup)}
             current={current}
             onChange={onChange}
             onToggle={(id, v) => void setEnabled(id, v)}
@@ -167,29 +193,39 @@ function ModuleGroup({ label, modules, current, onChange, onToggle, letter }: Mo
   return (
     <Nav>
       <NavGroup>{label}</NavGroup>
-      {modules.map((m) => {
-        const Icon = iconFromHint(m.icon)
-        return (
-          <NavItem
-            key={m.id}
-            icon={<Icon size={14} />}
-            current={current === `module:${m.id}`}
-            off={!m.enabled}
-            onClick={() => onChange(`module:${m.id}`)}
-            side={
-              <SidebarToggle
-                label={m.name}
-                checked={m.enabled}
-                onChange={(v) => onToggle(m.id, v)}
-              />
-            }
-          >
-            {m.name}
-            {letter(`module:${m.id}`)}
-          </NavItem>
-        )
-      })}
+      {modules.map((m) => (
+        <ModuleItem
+          key={m.id}
+          module={m}
+          current={current}
+          onChange={onChange}
+          onToggle={onToggle}
+          letter={letter}
+        />
+      ))}
     </Nav>
+  )
+}
+
+function ModuleItem({
+  module: m,
+  current,
+  onChange,
+  onToggle,
+  letter
+}: Omit<ModuleGroupProps, 'label' | 'modules'> & { module: ModuleMeta }) {
+  const Icon = iconFromHint(m.icon)
+  return (
+    <NavItem
+      icon={<Icon size={14} />}
+      current={current === `module:${m.id}`}
+      off={!m.enabled}
+      onClick={() => onChange(`module:${m.id}`)}
+      side={<SidebarToggle label={m.name} checked={m.enabled} onChange={(v) => onToggle(m.id, v)} />}
+    >
+      {m.name}
+      {letter(`module:${m.id}`)}
+    </NavItem>
   )
 }
 

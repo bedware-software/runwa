@@ -7,15 +7,16 @@ import { isDue, isMature } from './srs'
 import { EXAMPLE_DECK, LEGACY_EXAMPLE_DECKS } from './example-deck'
 import { DEFAULT_LLM_PROMPT, LEGACY_LLM_PROMPTS } from './default-prompt'
 import { settingsStore } from '../../settings-store'
+import { syncedDecksFolder } from '../cloud-sync/engine'
 import type { FlashcardsDecksFolderView } from '@shared/types'
 
-/** Module config key holding a user-picked decks folder. Empty / missing
- * means the default `<userData>/decks`. */
+/** Decks folder picked in Flashcards settings before Cloud Sync took decks over. No longer
+ * set anywhere; still read while Cloud Sync doesn't sync decks, so such decks stay in reach. */
 const CONFIG_DECKS_FOLDER = 'decksFolder'
 
 /**
- * Coordinator for on-disk decks. Owns the decks folder — `<userData>/decks`
- * unless the user picked another one in settings (e.g. a Dropbox folder),
+ * Coordinator for on-disk decks. Owns the decks folder — `<sync folder>/decks` while Cloud
+ * Sync syncs Flashcards, else `<userData>/decks` (or a folder picked in older versions),
  * caches parsed decks keyed by file mtime so a hot palette open doesn't
  * re-read every file, and exposes the two queries the IPC layer needs:
  * `listDecks()` (palette home screen) and `loadDeck(id)` (quiz UI).
@@ -65,14 +66,19 @@ class FlashcardsService {
 
   /** Absolute path to the deck folder. Created on demand. */
   decksFolder(): string {
-    return this.customDecksFolder() ?? this.defaultDecksFolder()
+    return syncedDecksFolder() ?? this.localDecksFolder()
+  }
+
+  /** Where decks are read while they don't sync. */
+  private localDecksFolder(): string {
+    return this.legacyDecksFolder() ?? this.defaultDecksFolder()
   }
 
   defaultDecksFolder(): string {
     return path.join(app.getPath('userData'), 'decks')
   }
 
-  private customDecksFolder(): string | null {
+  private legacyDecksFolder(): string | null {
     try {
       const v = settingsStore.get().modules['flashcards']?.config?.[CONFIG_DECKS_FOLDER]
       return typeof v === 'string' && v.trim() ? v : null
@@ -82,22 +88,17 @@ class FlashcardsService {
   }
 
   decksFolderView(): FlashcardsDecksFolderView {
-    return {
-      folder: this.decksFolder(),
-      defaultFolder: this.defaultDecksFolder(),
-      isDefault: this.customDecksFolder() === null
-    }
+    return { folder: this.decksFolder(), synced: syncedDecksFolder() !== null }
   }
 
-  /** Point decks at `folder`, or back at the default with null. SRS state
-   * is keyed by filename, not path, so decks that keep their names keep
-   * their history across the switch. */
-  setDecksFolder(folder: string | null): void {
-    const value =
-      folder && path.relative(folder, this.defaultDecksFolder()) !== '' ? folder : ''
-    settingsStore.patchModuleConfig('flashcards', { [CONFIG_DECKS_FOLDER]: value })
-    this.cache.clear()
+  /** Copy this machine's decks into the synced decks folder, never over a deck already there.
+   * SRS state is keyed by file name, so the copies keep their history. */
+  adoptDecksInto(target: string): number {
+    const from = this.localDecksFolder()
+    if (path.relative(from, target) === '') return 0
+    const copied = this.copyDecks(from, target)
     this.ensureFolder()
+    return copied
   }
 
   /** `.md` filenames directly inside `dir`; empty when it can't be read. */
@@ -119,6 +120,7 @@ class FlashcardsService {
         fs.copyFileSync(path.join(from, name), path.join(to, name), fs.constants.COPYFILE_EXCL)
         copied++
       } catch (err) {
+        if ((err as NodeJS.ErrnoException)?.code === 'EEXIST') continue
         console.warn(`[flashcards] failed to copy ${name} to ${to}`, err)
       }
     }
@@ -219,8 +221,8 @@ class FlashcardsService {
 
   /**
    * Make sure the decks folder exists and seed `example.md` if the
-   * default folder is empty (fresh install). A folder the user picked is
-   * theirs — it never gets an example dropped into it. Also auto-upgrades a previously-
+   * default folder is empty (fresh install). Any other folder (the synced one, an old picked
+   * one) is the user's — it never gets an example dropped into it. Also auto-upgrades a previously-
    * shipped untouched seed file to the current EXAMPLE_DECK when its
    * content byte-equals one of the LEGACY_EXAMPLE_DECKS — so users
    * who got the old example before we added topics / new keybindings
@@ -236,7 +238,7 @@ class FlashcardsService {
       console.warn('[flashcards] failed to mkdir decks folder', err)
       return
     }
-    if (this.customDecksFolder() !== null) return
+    if (path.relative(dir, this.defaultDecksFolder()) !== '') return
     const entries = this.deckFiles(dir)
     const examplePath = path.join(dir, 'example.md')
     if (entries.length === 0) {

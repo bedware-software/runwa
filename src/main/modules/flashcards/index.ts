@@ -18,8 +18,8 @@ import { notifications } from '../notifications/service'
  * branches on a `flashcards:start-quiz` IPC event from main; no
  * separate BrowserWindow).
  *
- * Decks are plain Markdown files in the decks folder (`<userData>/decks`
- * unless overridden in settings); see
+ * Decks are plain Markdown files in the decks folder (`<userData>/decks`, or
+ * `<sync folder>/decks` while Cloud Sync syncs Flashcards); see
  * `parser.ts` for the grammar. SRS state lives in
  * `runwa-flashcards.json` keyed by deckId + cardId.
  */

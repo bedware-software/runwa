@@ -9,6 +9,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import {
   CLOUD_SYNC_CATEGORIES,
+  CLOUD_SYNC_DECKS_DIR,
   CLOUD_SYNC_ID,
   type CloudSyncCategory,
   type CloudSyncInfo,
@@ -22,6 +23,10 @@ export interface SyncAdapter {
   /** Per-OS categories are only exchanged between devices on the same OS:
    *  shell commands and hotkeys of a Mac mean nothing on Windows. */
   perOs: boolean
+  /** write() folds an incoming copy into local data by its own rules instead of replacing
+   *  it. Every other device's copy is folded in, not only the newest — an older one may still
+   *  carry entries we lack — and ours is republished when that changed it. */
+  merge?: boolean
 }
 
 interface SeenMark {
@@ -49,6 +54,8 @@ interface SyncConfig {
   /** Persisted so a restart does real last-write-wins instead of adopting the cloud copy
    *  over offline local edits. Keyed by file key. */
   lastSeen: Record<string, SeenMark>
+  /** The sync folder whose decks folder already got this machine's decks copied in. */
+  decksAdoptedFor: string
 }
 
 const OS_TAGS = ['mac', 'windows', 'linux'] as const
@@ -86,7 +93,7 @@ function configStore(): Store<{ config: SyncConfig }> {
   if (!store) {
     store = new Store<{ config: SyncConfig }>({
       name: 'runwa-cloud-sync',
-      defaults: { config: { folderPath: '', deviceId: '', lastSync: 0, lastSeen: {} } }
+      defaults: { config: { folderPath: '', deviceId: '', lastSync: 0, lastSeen: {}, decksAdoptedFor: '' } }
     })
   }
   return store
@@ -98,7 +105,8 @@ function getConfig(): SyncConfig {
     folderPath: typeof cfg.folderPath === 'string' ? cfg.folderPath : '',
     deviceId: typeof cfg.deviceId === 'string' ? cfg.deviceId : '',
     lastSync: typeof cfg.lastSync === 'number' ? cfg.lastSync : 0,
-    lastSeen: cfg.lastSeen && typeof cfg.lastSeen === 'object' ? cfg.lastSeen : {}
+    lastSeen: cfg.lastSeen && typeof cfg.lastSeen === 'object' ? cfg.lastSeen : {},
+    decksAdoptedFor: typeof cfg.decksAdoptedFor === 'string' ? cfg.decksAdoptedFor : ''
   }
 }
 
@@ -401,6 +409,7 @@ let applying = false
 // Bumped when setup changes; async folder reads outlive a click and must not apply stale data.
 let syncGeneration = 0
 let statusListener: ((info: CloudSyncInfo) => void) | null = null
+const startedListeners: Array<() => void> = []
 
 function isRunCurrent(generation: number): boolean {
   return generation === syncGeneration
@@ -507,6 +516,10 @@ async function pullCategory(cat: CloudSyncCategory, generation: number): Promise
   const ownId = deviceId()
   const envs = await listEnvelopes(cat, getConfig().folderPath)
   if (!isRunCurrent(generation) || !isActive(cat)) return
+  if (adapter.merge) {
+    await mergeCategory(cat, adapter, envs, ownId, generation)
+    return
+  }
 
   // Newest across the OTHER devices; our own file never overrides local state.
   let winner: SyncEnvelope | null = null
@@ -544,6 +557,39 @@ async function pullCategory(cat: CloudSyncCategory, generation: number): Promise
   } finally {
     applying = false
   }
+}
+
+// Hashes of copies already folded in this run; merging is idempotent, this only skips work.
+const mergedHashes = new Map<CloudSyncCategory, Set<string>>()
+
+async function mergeCategory(
+  cat: CloudSyncCategory,
+  adapter: SyncAdapter,
+  envs: SyncEnvelope[],
+  ownId: string,
+  generation: number
+): Promise<void> {
+  const merged = mergedHashes.get(cat) ?? new Set<string>()
+  mergedHashes.set(cat, merged)
+  const others = envs
+    .filter((env) => env.deviceId.toLowerCase() !== ownId.toLowerCase() && !merged.has(env.hash))
+    .sort((a, b) => a.updatedAt - b.updatedAt)
+  if (others.length === 0) return
+  applying = true
+  try {
+    for (const env of others) {
+      if (!isRunCurrent(generation) || !isActive(cat)) return
+      await adapter.write(env.data)
+      merged.add(env.hash)
+      log.info('merged', { cat, from: env.deviceId })
+    }
+  } catch (err) {
+    log.warn('merge failed', { cat, err: String(err) })
+  } finally {
+    applying = false
+  }
+  touchLastSync()
+  pushIfChanged(cat)
 }
 
 async function pullAll(): Promise<void> {
@@ -680,9 +726,36 @@ export async function restartSync(): Promise<void> {
     return
   }
   lastSeen.clear()
+  mergedHashes.clear()
   for (const [key, mark] of Object.entries(getConfig().lastSeen)) lastSeen.set(key, mark)
   await syncNow()
-  if (isRunCurrent(generation) && isRunning()) startWatcher()
+  if (!isRunCurrent(generation) || !isRunning()) return
+  startWatcher()
+  for (const listener of startedListeners) {
+    try {
+      listener()
+    } catch (err) {
+      log.warn('started listener failed', String(err))
+    }
+  }
+}
+
+/** After each (re)start that left sync running: folder, switch or categories changed. */
+export function onSyncStarted(listener: () => void): void {
+  startedListeners.push(listener)
+}
+
+/** `<sync folder>/decks` while decks sync; null when Flashcards don't sync on this machine. */
+export function syncedDecksFolder(): string | null {
+  return isActive('flashcards') ? path.join(getConfig().folderPath, CLOUD_SYNC_DECKS_DIR) : null
+}
+
+export function decksAdoptedFor(): string {
+  return getConfig().decksAdoptedFor
+}
+
+export function markDecksAdopted(folderPath: string): void {
+  setConfig({ decksAdoptedFor: folderPath })
 }
 
 export function stopSync(): void {
