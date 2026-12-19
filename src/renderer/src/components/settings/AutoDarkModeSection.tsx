@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import {
   AUTO_DARK_MODE_DARK_BACKGROUND_COLOR_KEY,
   AUTO_DARK_MODE_DARK_TIME_KEY,
@@ -199,6 +200,18 @@ function TimeRow({
   describedBy?: string
   onChange: (value: string) => void
 }) {
+  // The field shows its own draft. Saving goes to main and comes back a
+  // moment later; were the field fed straight from the store, React would put
+  // the old time back after the first digit and the store's echo would land
+  // mid-typing — and Chrome restarts a time segment whenever its value is set
+  // from script, so "16" needed "116". The store's value is taken only while
+  // the field isn't being edited.
+  const [draft, setDraft] = useState(value)
+  const [editing, setEditing] = useState(false)
+  useEffect(() => {
+    if (!editing) setDraft(value)
+  }, [value, editing])
+
   return (
     <PanelRow title={label}>
       <InputField
@@ -206,9 +219,16 @@ function TimeRow({
         data-vim-item={`adm:time:${label}`}
         type="time"
         size="sm"
-        value={value}
+        value={draft}
         disabled={disabled}
-        onChange={(event) => onChange(event.target.value)}
+        onFocus={() => setEditing(true)}
+        onBlur={() => setEditing(false)}
+        onChange={(event) => {
+          const next = event.target.value
+          setDraft(next)
+          // Empty while a segment is cleared: nothing to save yet.
+          if (next && next !== value) onChange(next)
+        }}
         step={60}
         invalid={invalid}
         aria-describedby={describedBy}
