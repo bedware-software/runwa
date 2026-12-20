@@ -515,30 +515,7 @@ function pushIfChanged(cat: CloudSyncCategory, supersedes = 0): void {
   broadcastStatus()
 }
 
-// ── Backups ──
-const BACKUPS_KEPT = 20
-
-/** Keep what this machine holds before an incoming copy replaces or joins it, in
- *  `<userData>/cloud-sync-backups`: the last BACKUPS_KEPT per category. */
-function backupLocal(cat: CloudSyncCategory, data: unknown): void {
-  try {
-    const dir = path.join(app.getPath('userData'), 'cloud-sync-backups')
-    fs.mkdirSync(dir, { recursive: true })
-    const key = fileKey(cat)
-    const stamp = new Date().toISOString().replace(/[:.]/g, '-')
-    fs.writeFileSync(path.join(dir, `${key}.${stamp}.json`), JSON.stringify(data, null, 2), 'utf-8')
-    const old = fs
-      .readdirSync(dir)
-      .filter((name) => name.startsWith(`${key}.`) && name.endsWith('.json'))
-      .sort()
-    for (const name of old.slice(0, Math.max(0, old.length - BACKUPS_KEPT))) {
-      fs.rmSync(path.join(dir, name), { force: true })
-    }
-  } catch (err) {
-    log.warn('backup failed', { cat, err: String(err) })
-  }
-}
-
+// ── Join ──
 /** First contact with the folder's copies of a category: fold every other device's copy into
  *  ours (oldest first, so the newest has the last word on a clash), then publish the result
  *  as superseding them all. */
@@ -555,7 +532,6 @@ async function joinCategory(
   }
   const newest = others.reduce((max, env) => Math.max(max, env.updatedAt), 0)
   if (hashOf(joined) !== hashOf(local)) {
-    backupLocal(cat, local)
     applying = true
     try {
       await adapter.write(joined)
@@ -612,7 +588,6 @@ async function pullCategory(cat: CloudSyncCategory, generation: number): Promise
   // A local edit newer than the remote copy wins; the push that follows publishes it.
   if (winner.updatedAt <= (lastSeen.get(fileKey(cat))?.updatedAt ?? 0)) return
 
-  backupLocal(cat, local)
   applying = true
   try {
     await adapter.write(winner.data)
