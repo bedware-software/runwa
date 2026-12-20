@@ -21,39 +21,31 @@ const MAX_USER_COMMAND_ID_LENGTH = 200
 const LEGACY_ALIAS_ITEM_PREFIX = 'user-command:'
 
 /**
- * Seed useful, harmless examples that also document the shell syntax for the
- * current platform. They are ordinary commands: users can run or remove them,
- * and an explicitly-emptied list stays empty because electron-store persists
- * `commands: []` rather than re-applying defaults.
+ * Example commands earlier versions seeded into a new list ("Open Downloads",
+ * "Open Calculator"…). New lists start empty now, and these are removed from
+ * existing ones on start — but only while still exactly as seeded, so one the
+ * user edited stays.
  */
-function starterCommands(platform: NodeJS.Platform = process.platform): UserCommand[] {
-  const shellCommand = (
-    id: string,
-    name: string,
-    action: string
-  ): UserCommand => ({ id, name, kind: 'shell', action, appScope: '' })
+const RETIRED_STARTER_ACTIONS: Record<string, readonly string[]> = {
+  'example:downloads': [
+    'explorer.exe "%USERPROFILE%\\Downloads"',
+    'open "$HOME/Downloads"',
+    'xdg-open "$HOME/Downloads"'
+  ],
+  'example:calculator': ['calc.exe', 'open -a Calculator'],
+  'example:notepad': ['notepad.exe'],
+  'example:textedit': ['open -a TextEdit'],
+  'example:home': ['xdg-open "$HOME"'],
+  'example:terminal': ['x-terminal-emulator']
+}
 
-  if (platform === 'win32') {
-    return [
-      shellCommand('example:downloads', 'Open Downloads', 'explorer.exe "%USERPROFILE%\\Downloads"'),
-      shellCommand('example:calculator', 'Open Calculator', 'calc.exe'),
-      shellCommand('example:notepad', 'Open Notepad', 'notepad.exe')
-    ]
-  }
-
-  if (platform === 'darwin') {
-    return [
-      shellCommand('example:downloads', 'Open Downloads', 'open "$HOME/Downloads"'),
-      shellCommand('example:calculator', 'Open Calculator', 'open -a Calculator'),
-      shellCommand('example:textedit', 'Open TextEdit', 'open -a TextEdit')
-    ]
-  }
-
-  return [
-    shellCommand('example:downloads', 'Open Downloads', 'xdg-open "$HOME/Downloads"'),
-    shellCommand('example:home', 'Open Home Folder', 'xdg-open "$HOME"'),
-    shellCommand('example:terminal', 'Open Terminal', 'x-terminal-emulator')
-  ]
+function isRetiredStarter(command: UserCommand): boolean {
+  return (
+    command.kind === 'shell' &&
+    !command.appScope &&
+    !command.alias &&
+    (RETIRED_STARTER_ACTIONS[command.id]?.includes(command.action) ?? false)
+  )
 }
 
 function parseAppScope(value: unknown): string {
@@ -235,9 +227,16 @@ class UserCommandsStore {
     if (this.store) return
     this.store = new Store<PersistedShape>({
       name: 'runwa-user-commands',
-      defaults: { commands: starterCommands() }
+      defaults: { commands: [] }
     })
     this.migrateLegacyAliases()
+    this.removeRetiredStarters()
+  }
+
+  private removeRetiredStarters(): void {
+    const commands = this.list()
+    const kept = commands.filter((command) => !isRetiredStarter(command))
+    if (kept.length !== commands.length) this.save(kept)
   }
 
   private ensureInit(): Store<PersistedShape> {
