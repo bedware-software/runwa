@@ -37,6 +37,21 @@ import type {
 } from '@shared/types'
 import type { Free3Status, Free3WriteResult } from '@shared/free3-remote'
 
+// `palette:show` is listened for from the moment the preload runs, not from
+// when React subscribes. Main sends it right after a freshly built palette
+// window finishes loading, which can be before PaletteApp's effect has
+// subscribed; a payload with no subscriber yet waits here for the first one.
+const paletteShowSubscribers = new Set<(payload: PaletteShowPayload) => void>()
+let pendingPaletteShow: PaletteShowPayload | null = null
+ipcRenderer.on('palette:show', (_e, payload: PaletteShowPayload) => {
+  if (paletteShowSubscribers.size === 0) {
+    pendingPaletteShow = payload
+    return
+  }
+  pendingPaletteShow = null
+  for (const cb of paletteShowSubscribers) cb(payload)
+})
+
 const api: ElectronAPI = {
   // Environment snapshot (packaged? platform?).
   getAppInfo: (): Promise<AppInfo> => ipcRenderer.invoke('app:info'),
@@ -226,12 +241,16 @@ const api: ElectronAPI = {
 
   // Events — return unsubscribe functions
   onPaletteShow: (cb: (payload: PaletteShowPayload) => void) => {
-    const listener = (_e: Electron.IpcRendererEvent, payload: PaletteShowPayload): void => {
+    paletteShowSubscribers.add(cb)
+    // A show that arrived while the page was still mounting is handed to the
+    // first subscriber, so a freshly built palette doesn't open unscoped.
+    if (pendingPaletteShow) {
+      const payload = pendingPaletteShow
+      pendingPaletteShow = null
       cb(payload)
     }
-    ipcRenderer.on('palette:show', listener)
     return () => {
-      ipcRenderer.removeListener('palette:show', listener)
+      paletteShowSubscribers.delete(cb)
     }
   },
 

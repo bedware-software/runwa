@@ -206,6 +206,12 @@ class PaletteWindow {
    * Bounds the repair to one attempt per open so a check that misreports
    * can't ping-pong the window. */
   private spaceRepairInFlight = false
+  /** Undoes the reveal wiring of the latest `show()`: its `palette:ready`
+   * listener, its fallback timer and a send still waiting on the page load.
+   * A show that a newer one overtakes (the wrong-Space rebuild calls show()
+   * again from inside reveal) must not leave its listener behind, or it
+   * would swallow the next session's ready signal. */
+  private cancelPendingReveal: (() => void) | null = null
   private moveStart: {
     x: number
     y: number
@@ -688,11 +694,12 @@ class PaletteWindow {
       }
     }
 
-    // Tell the renderer to reset & search.
-    const payload: PaletteShowPayload = { ...options, initialModuleId: moduleId }
-    win.webContents.send('palette:show', payload)
+    this.cancelPendingReveal?.()
+    this.cancelPendingReveal = null
 
     const reveal = (): void => {
+      this.cancelPendingReveal?.()
+      this.cancelPendingReveal = null
       if (win.isDestroyed()) return
       // Guard: if the window was hidden (e.g. blur) during the search,
       // don't re-reveal it.
@@ -703,11 +710,34 @@ class PaletteWindow {
 
     // Wait for the renderer to signal it has fresh results.
     // Timeout ensures the window still shows if something goes wrong.
-    const timeout = setTimeout(reveal, 400)
-    ipcMain.once('palette:ready', () => {
-      clearTimeout(timeout)
-      reveal()
-    })
+    let timeout: NodeJS.Timeout | null = null
+    const onReady = (): void => reveal()
+    ipcMain.once('palette:ready', onReady)
+
+    // Tell the renderer to reset & search. A window that was just built —
+    // the wrong-Space rebuild, the Windows desktop-affinity teardown — is
+    // still loading its page here, and a message sent before the page is
+    // up is lost: the palette then opened with no module, so every query
+    // came back empty. Hold the send until the load finishes; the preload
+    // keeps it until React subscribes.
+    const payload: PaletteShowPayload = { ...options, initialModuleId: moduleId }
+    const send = (): void => {
+      if (win.isDestroyed()) return
+      win.webContents.send('palette:show', payload)
+      timeout = setTimeout(reveal, 400)
+    }
+    const contents = win.webContents
+    if (contents.isLoading()) {
+      contents.once('did-finish-load', send)
+    } else {
+      send()
+    }
+
+    this.cancelPendingReveal = () => {
+      ipcMain.removeListener('palette:ready', onReady)
+      if (timeout) clearTimeout(timeout)
+      if (!contents.isDestroyed()) contents.removeListener('did-finish-load', send)
+    }
   }
 
   hide(restoreFocus = false): void {
