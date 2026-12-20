@@ -7,6 +7,7 @@ import { userCommandsStore } from '../user-commands/store'
 import { flashcardsStore } from '../flashcards/store'
 import { flashcardsService } from '../flashcards/service'
 import { HOTSTRINGS_RULES_KEY } from '../hotstrings'
+import { joinHotstrings, joinModules, joinUserCommands } from './join'
 import {
   decksAdoptedFor,
   getSyncInfo,
@@ -105,10 +106,21 @@ export function registerCloudSyncCategories(): void {
   registerSyncCategory('userCommands', {
     perOs: true,
     read: () => userCommandsStore.list(),
-    write: (data) => userCommandsStore.replaceAll(data)
+    write: (data) => userCommandsStore.replaceAll(data),
+    join: joinUserCommands
   })
-  registerSyncCategory('modules', { perOs: true, read: readModules, write: writeModules })
-  registerSyncCategory('hotstrings', { perOs: false, read: readHotstrings, write: writeHotstrings })
+  registerSyncCategory('modules', {
+    perOs: true,
+    read: readModules,
+    write: writeModules,
+    join: joinModules
+  })
+  registerSyncCategory('hotstrings', {
+    perOs: false,
+    read: readHotstrings,
+    write: writeHotstrings,
+    join: joinHotstrings
+  })
   // Only the progress travels as an envelope; deck files sit in <sync folder>/decks, where the
   // cloud client carries them like any other file (flashcards/service.ts reads them there).
   registerSyncCategory('flashcards', {

@@ -27,6 +27,12 @@ export interface SyncAdapter {
    *  it. Every other device's copy is folded in, not only the newest — an older one may still
    *  carry entries we lack — and ours is republished when that changed it. */
   merge?: boolean
+  /** The first time this device meets a copy of the category in the folder (just joined it,
+   *  or joined another folder), the copies are joined instead of the newest replacing ours:
+   *  local and remote are folded into one, which is then published for the others to adopt.
+   *  Without it, a second computer joining would lose everything it had — the folder's copy
+   *  is always "newer" than a device that has never synced. */
+  join?: (local: unknown, remote: unknown) => unknown
 }
 
 interface SeenMark {
@@ -509,6 +515,62 @@ function pushIfChanged(cat: CloudSyncCategory, supersedes = 0): void {
   broadcastStatus()
 }
 
+// ── Backups ──
+const BACKUPS_KEPT = 20
+
+/** Keep what this machine holds before an incoming copy replaces or joins it, in
+ *  `<userData>/cloud-sync-backups`: the last BACKUPS_KEPT per category. */
+function backupLocal(cat: CloudSyncCategory, data: unknown): void {
+  try {
+    const dir = path.join(app.getPath('userData'), 'cloud-sync-backups')
+    fs.mkdirSync(dir, { recursive: true })
+    const key = fileKey(cat)
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-')
+    fs.writeFileSync(path.join(dir, `${key}.${stamp}.json`), JSON.stringify(data, null, 2), 'utf-8')
+    const old = fs
+      .readdirSync(dir)
+      .filter((name) => name.startsWith(`${key}.`) && name.endsWith('.json'))
+      .sort()
+    for (const name of old.slice(0, Math.max(0, old.length - BACKUPS_KEPT))) {
+      fs.rmSync(path.join(dir, name), { force: true })
+    }
+  } catch (err) {
+    log.warn('backup failed', { cat, err: String(err) })
+  }
+}
+
+/** First contact with the folder's copies of a category: fold every other device's copy into
+ *  ours (oldest first, so the newest has the last word on a clash), then publish the result
+ *  as superseding them all. */
+async function joinCategory(
+  cat: CloudSyncCategory,
+  adapter: SyncAdapter & { join: NonNullable<SyncAdapter['join']> },
+  others: SyncEnvelope[],
+  local: unknown,
+  generation: number
+): Promise<void> {
+  let joined = local
+  for (const env of [...others].sort((a, b) => a.updatedAt - b.updatedAt)) {
+    joined = adapter.join(joined, env.data)
+  }
+  const newest = others.reduce((max, env) => Math.max(max, env.updatedAt), 0)
+  if (hashOf(joined) !== hashOf(local)) {
+    backupLocal(cat, local)
+    applying = true
+    try {
+      await adapter.write(joined)
+    } catch (err) {
+      log.warn('join failed', { cat, err: String(err) })
+      return
+    } finally {
+      applying = false
+    }
+  }
+  if (!isRunCurrent(generation)) return
+  log.info('joined', { cat, copies: others.length })
+  pushIfChanged(cat, newest)
+}
+
 // ── Pull ──
 async function pullCategory(cat: CloudSyncCategory, generation: number): Promise<void> {
   if (!isRunCurrent(generation) || !isActive(cat)) return
@@ -522,18 +584,25 @@ async function pullCategory(cat: CloudSyncCategory, generation: number): Promise
   }
 
   // Newest across the OTHER devices; our own file never overrides local state.
+  const others = envs.filter((env) => env.deviceId.toLowerCase() !== ownId.toLowerCase())
   let winner: SyncEnvelope | null = null
-  for (const env of envs) {
-    if (env.deviceId.toLowerCase() === ownId.toLowerCase()) continue
+  for (const env of others) {
     if (!winner || env.updatedAt > winner.updatedAt) winner = env
   }
   if (!winner) return
 
+  let local: unknown
   let localHash: string
   try {
-    localHash = hashOf(adapter.read())
+    local = adapter.read()
+    localHash = hashOf(local)
   } catch (err) {
     log.warn('read failed', { cat, err: String(err) })
+    return
+  }
+  const join = adapter.join
+  if (!lastSeen.has(fileKey(cat)) && join && winner.hash !== localHash) {
+    await joinCategory(cat, { ...adapter, join }, others, local, generation)
     return
   }
   if (winner.hash === localHash) {
@@ -543,6 +612,7 @@ async function pullCategory(cat: CloudSyncCategory, generation: number): Promise
   // A local edit newer than the remote copy wins; the push that follows publishes it.
   if (winner.updatedAt <= (lastSeen.get(fileKey(cat))?.updatedAt ?? 0)) return
 
+  backupLocal(cat, local)
   applying = true
   try {
     await adapter.write(winner.data)
@@ -777,7 +847,14 @@ export function flushPushSync(): void {
 }
 
 export function setSyncFolder(folderPath: string): void {
-  setConfig({ folderPath })
+  // Another folder holds other copies: meeting them is a first contact again, which joins
+  // them with ours rather than letting the newest replace what this machine has.
+  if (folderPath !== getConfig().folderPath) {
+    lastSeen.clear()
+    setConfig({ folderPath, lastSeen: {} })
+  } else {
+    setConfig({ folderPath })
+  }
   log.info('sync folder set', { folderPath })
 }
 
