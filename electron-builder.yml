@@ -84,6 +84,10 @@ mac:
   # otherwise only covers arm64/universal), giving the afterSign restamp real
   # entitlements and hardened-runtime metadata to preserve.
   identity: "-"
+  # Notarization needs a Developer ID signature, and an ad-hoc one can't be
+  # notarized. Saying so keeps electron-builder from warning on every mac
+  # build that it found no Apple credentials to notarize with.
+  notarize: false
   # Keep Electron's hardened-runtime exceptions while granting the main
   # process permission to request Apple Events access for Auto Dark Mode.
   entitlements: build/entitlements.mac.plist

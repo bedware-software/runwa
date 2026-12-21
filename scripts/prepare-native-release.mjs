@@ -148,7 +148,17 @@ function buildUniversalMacAddon() {
     ...process.env,
     PATH: [dirname(cargoPath), process.env.PATH].filter(Boolean).join(delimiter),
     CARGO: cargoPath,
-    RUSTC: rustcPath
+    RUSTC: rustcPath,
+    // rustc strips on Apple targets with the rust-objcopy it bundles, and the
+    // one in rustc 1.100.1 is linked against @rpath/libLLVM.dylib with an
+    // rpath that misses the toolchain's lib/ (1.96 shipped it static). It
+    // aborts, rustc only warns, once per crate and build script, and the
+    // addon ships unstripped (3.0 MB instead of 2.2). So rustc strips nothing
+    // here: the universal binary goes through Xcode's strip below, which
+    // works whatever rustup installed. Windows keeps Cargo.toml's
+    // strip = "symbols".
+    CARGO_PROFILE_RELEASE_STRIP: 'false',
+    CARGO_PROFILE_RELEASE_BUILD_OVERRIDE_STRIP: 'false'
   }
 
   runNapi(
@@ -166,6 +176,10 @@ function buildUniversalMacAddon() {
   // the two thin binaries and fails when lipo does.
   runNapi(['universalize', '--output-dir', '.'])
   assertFile(universalBinary)
+  // Cargo.toml's strip = "symbols", done by Xcode's strip (see the env above):
+  // -x drops the local symbols and keeps the global ones, the napi_register
+  // entry point among them. validateGeneratedPackage() loads the result.
+  run('strip', ['-x', universalBinary], nativeDir)
   // Check both slices anyway before electron-builder runs: this is the one
   // binary both macOS packages load. One arch per call: newer lipo reads any
   // extra argument after the first arch as a second input file and refuses
