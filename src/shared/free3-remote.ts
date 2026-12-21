@@ -457,7 +457,7 @@ export type Free3Link = 'usb' | 'bluetooth'
 
 /**
  * Why the remote is out of reach over Bluetooth: this system has no
- * Bluetooth path yet (so far only Windows has one), the remote is not paired
+ * Bluetooth path (only Windows and macOS have one), the remote is not paired
  * with this computer, or it is paired but not connected to it now - asleep,
  * switched off or connected to another computer.
  */

@@ -1,9 +1,9 @@
 //! The plain data of a Bluetooth LE exchange: what `ble_gatt_exchange` in
 //! lib.rs hands to the worker thread and gets back. The exchange itself is
-//! ble_win.rs; other systems have none yet.
+//! ble_win.rs on Windows and ble_mac.rs on macOS; other systems have none.
 
 // Without an exchange nothing reads these fields.
-#![cfg_attr(not(target_os = "windows"), allow(dead_code))]
+#![cfg_attr(not(any(target_os = "windows", target_os = "macos")), allow(dead_code))]
 
 pub struct Step {
     pub data: Vec<u8>,
@@ -42,7 +42,7 @@ pub struct Outcome {
     /// The most bytes one packet can carry on this connection.
     pub max_write: Option<u32>,
     pub replies: Vec<Reply>,
-    /// What Windows said, for `failed`.
+    /// What the system said, for `failed`.
     pub detail: Option<String>,
 }
 

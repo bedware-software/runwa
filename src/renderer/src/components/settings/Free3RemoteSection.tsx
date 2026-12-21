@@ -76,8 +76,8 @@ function deviceSummary(status: Free3Status): string {
   return parts.join(' · ')
 }
 
-/** Runwa reaches the device over Bluetooth only on Windows so far. */
-const BLUETOOTH_WRITE = CURRENT_OS === 'windows'
+/** Runwa reaches the device over Bluetooth on Windows and macOS. */
+const BLUETOOTH_WRITE = CURRENT_OS === 'windows' || CURRENT_OS === 'macos'
 
 const DEVICE_NOTE =
   'While the cable is in, the buttons do not follow the layout: the device sends Ctrl+C, Ctrl+V and Ctrl+X. The device cannot report its layout, so the table below shows what this computer wrote last, not what another computer may have written since.'
@@ -114,7 +114,7 @@ function isPending(gesture: Free3Gesture, combo: string, writtenCombo: string): 
  * Settings page of the Free3 Remote module, in two parts. "Device" is the
  * remote itself: how it is connected - by cable or over Bluetooth - and
  * "Write to device", which sends the layout that way (the cable when it is
- * in, otherwise Bluetooth; Windows only so far). "Buttons" is the layout:
+ * in, otherwise Bluetooth; Windows and macOS). "Buttons" is the layout:
  * one key combination for each button and gesture, kept in the module
  * config. The remote cannot be read back, so
  * the module also keeps the layout it wrote last and shows what differs.

@@ -73,6 +73,12 @@ winvd = "0.0.48"
 core-foundation = "0.10"
 core-foundation-sys = "0.8"
 core-graphics = "0.25"
+# CoreBluetooth for ble_mac.rs: the remote among the devices the system is
+# connected to, its GATT service, packets written and notifications read.
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSData", "NSError", "NSObject", "NSString", "NSUUID", "NSValue", "NSDictionary"] }
+objc2-core-bluetooth = { version = "0.3", default-features = false, features = ["std", "dispatch2", "CBAttribute", "CBCentralManager", "CBCharacteristic", "CBManager", "CBPeer", "CBPeripheral", "CBService", "CBUUID"] }
+dispatch2 = "0.3"
 
 [build-dependencies]
 napi-build = "=2.7.0"

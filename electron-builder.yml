@@ -105,6 +105,10 @@ mac:
     # Required for the Auto Dark Mode module's Apple Events request to
     # System Events, which applies the selected macOS appearance.
     NSAppleEventsUsageDescription: Runwa uses System Events to switch macOS between light and dark appearance.
+    # Required for the Free3 Remote module, which writes the remote's layout
+    # over Bluetooth (native/src/ble_mac.rs). Without it macOS stops the app
+    # at its first Bluetooth request.
+    NSBluetoothAlwaysUsageDescription: Runwa uses Bluetooth to write the button layout to a Free3 remote connected to this Mac.
 linux:
   target:
     - AppImage
