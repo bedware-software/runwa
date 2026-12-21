@@ -17,10 +17,14 @@ Needs a clone of https://github.com/kagaimiq/jl-uboot-tool next to this script (
 import sys, os, time, hashlib
 from fwdecode import crc16, enc, sfc, entry, chipkey
 
-# sha256 of the code area (0..0x77000): stock V0.14 as dumped, and the image built by build.py from patch.py.
-# A rebuilt patch has another hash: put the one build.py prints here, after its checks have passed.
+# sha256 of the code area (0..0x77000): stock V0.14 as dumped, and the images built by build.py from patch.py.
+# A rebuilt patch has another hash: add the one build.py prints here, after its checks have passed. Any of them
+# may be in the remote when another one (or stock) is written: they change the same ten sectors.
 STOCK_CODE_SHA = '6f9fc8d84123ac96766d9c8292c7e747d827fe747b051e4a3d3bf0758f7eddb5'
-PATCHED_CODE_SHA = 'd94ae3936f0ea44c91647f2b983c9f3a82665d0bd3eff67836b7bef51b35afb6'
+PATCHED_CODE_SHAS = {
+    'd94ae3936f0ea44c91647f2b983c9f3a82665d0bd3eff67836b7bef51b35afb6': 'v1 (long / double, F13-F24; written 2026-12-04)',
+    '3657ec3c92f33e4db422c25505054c85a248ec142a3cfcc6a6a894feb0ce559e': 'v2 (v1 + get "k<button><kind>": the stored setting)',
+}
 CODE_END = 0x77000                                        # settings start here; never compared, never written
 BANK1 = (0x1000, 0x3C000)
 HDR = 0x1000
@@ -41,7 +45,7 @@ def loader_accepts(img, ck, hdr=HDR):
 def check_images(stock, patched):
     assert len(stock) == len(patched) == 0x80000
     assert hashlib.sha256(stock[:CODE_END]).hexdigest() == STOCK_CODE_SHA, 'not a stock V0.14 dump'
-    assert hashlib.sha256(patched[:CODE_END]).hexdigest() == PATCHED_CODE_SHA, 'not the verified patched image'
+    assert hashlib.sha256(patched[:CODE_END]).hexdigest() in PATCHED_CODE_SHAS, 'not a verified patched image'
     ck = chipkey(stock)
     allowed = sorted({i & ~(SEC - 1) for i in range(CODE_END) if stock[i] != patched[i]})
     assert allowed and all(BANK1[0] <= s < BANK1[1] for s in allowed) and HDR in allowed
@@ -68,6 +72,8 @@ def apply(ldr, stock, patched, to, go, snap_path=None, log=print):
     if snap_path:
         open(snap_path, 'wb').write(cur)
         log(f'snapshot saved: {snap_path} sha256 {hashlib.sha256(cur).hexdigest()[:16]}')
+    now = hashlib.sha256(cur[:CODE_END]).hexdigest()
+    log('code in the remote now: ' + ('stock V0.14' if now == STOCK_CODE_SHA else PATCHED_CODE_SHAS.get(now, 'none of the known images (a stopped write?)')))
     foreign = [s for s in range(0, CODE_END, SEC) if s not in allowed and cur[s:s + SEC] != stock[s:s + SEC]]
     if foreign:
         log('STOP: the flash differs from the stock dump outside the patch sectors: ' + ' '.join(f'{s:#x}' for s in foreign))

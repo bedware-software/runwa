@@ -1,16 +1,24 @@
 import { app } from 'electron'
 import path from 'path'
 import {
+  FREE3_BUTTONS,
+  FREE3_GESTURES,
+  emptyFree3Layout,
   free3BleFrames,
+  free3ObjectEnd,
   free3Query,
+  free3SlotQuery,
+  free3StoredCombo,
   type Free3Away,
   type Free3Question,
-  type Free3Setting
+  type Free3Setting,
+  type Free3Stored
 } from '@shared/free3-remote'
 
 /**
  * The remote over Bluetooth: the same commands as on the cable, written to
- * its settings service while the system holds a connection to it.
+ * its settings service while the system holds a connection to it; with
+ * firmware patch v2 the stored layout is read the same way.
  *
  * Windows only so far: the exchange itself is `bleGattExchange` of the
  * native addon (native/src/ble_win.rs). Elsewhere the remote counts as out
@@ -31,7 +39,11 @@ const ANSWER_MS = 1000
 const STORE_MS = 800
 /** Pause between the packets of a message that had to be cut. */
 const PACKET_GAP_MS = 150
-/** Every answer is one JSON object without objects inside: it ends at the first `}`. */
+/**
+ * An answer is one notification with one JSON object; it holds a `}`. (The
+ * stored setting of a slot has objects inside, but it too comes whole, in one
+ * notification.)
+ */
 const ANSWER_END = 0x7d
 
 interface GattStep {
@@ -89,6 +101,8 @@ interface Message {
   text: string
   /** Set when the message is a question: its answer is collected. */
   question?: Free3Question
+  /** Set when the answer is a whole JSON object to collect as it is (a slot query). */
+  object?: boolean
   /** Stop the exchange when the question gets no answer. */
   required?: boolean
   /** Pause after the message. */
@@ -126,13 +140,13 @@ async function talk(messages: readonly Message[]): Promise<Outcome> {
     const lastStep: number[] = []
     for (const message of messages) {
       const frames = free3BleFrames(message.text, limit)
-      if (message.question !== undefined && frames.length > 1) {
+      if ((message.question !== undefined || message.object) && frames.length > 1) {
         throw new Error('The Bluetooth connection carries too little in one packet.')
       }
       frames.forEach((frame, i) => {
         const last = i === frames.length - 1
         // The remote answers only a question that came in one packet.
-        const asks = message.question !== undefined
+        const asks = message.question !== undefined || message.object === true
         steps.push({
           data: Buffer.from(frame, 'latin1'),
           replyMs: asks ? ANSWER_MS : undefined,
@@ -156,12 +170,16 @@ async function talk(messages: readonly Message[]): Promise<Outcome> {
       case 'ok':
       case 'no_answer': {
         const answers = messages.map((message, i) => {
-          if (!message.question) return null
+          if (!message.question && !message.object) return null
           const received = result.replies
             .filter((reply) => reply.step === lastStep[i])
             .map((reply) => reply.data.toString('latin1'))
             .join('')
-          return answerOf(message.question, received)
+          if (message.object) {
+            const end = free3ObjectEnd(received)
+            return end < 0 ? null : received.slice(0, end)
+          }
+          return message.question ? answerOf(message.question, received) : null
         })
         return { answers, complete: result.status === 'ok' }
       }
@@ -200,6 +218,8 @@ export interface Free3BleDevice {
   battery?: number
   /** Bluetooth address as the remote prints it. */
   address?: string
+  /** The layout it stores; only firmware patch v2 can report it. */
+  stored?: Free3Stored
 }
 
 /**
@@ -208,19 +228,37 @@ export interface Free3BleDevice {
  * proves the link works.
  */
 export async function free3BleProbe(): Promise<Free3BleDevice | Free3Away> {
+  const slots = FREE3_BUTTONS.flatMap((button) =>
+    FREE3_GESTURES.map((gesture) => ({ button, gesture }))
+  )
   const outcome = await talk([
     { text: free3Query('firmware'), question: 'firmware', required: true },
     { text: free3Query('model'), question: 'model' },
     { text: free3Query('battery'), question: 'battery' },
-    { text: free3Query('mac'), question: 'mac' }
+    { text: free3Query('mac'), question: 'mac' },
+    // The layout, slot by slot. Firmware without patch v2 does not answer the
+    // first one, and the exchange stops there instead of waiting on all nine.
+    ...slots.map(({ button, gesture }, i) => ({
+      text: free3SlotQuery(button, gesture),
+      object: true,
+      required: i === 0
+    }))
   ])
   if ('away' in outcome) return outcome.away
-  const [firmware, model, battery, address] = outcome.answers
+  const [firmware, model, battery, address, ...answers] = outcome.answers
   if (!firmware) throw new Error(SILENT)
   const device: Free3BleDevice = { firmware }
   if (model) device.model = model
   if (battery && /^\d{1,3}$/.test(battery)) device.battery = Number(battery)
   if (address) device.address = address
+  if (answers[0] !== null && answers[0] !== undefined) {
+    const stored: Free3Stored = emptyFree3Layout()
+    slots.forEach(({ button, gesture }, i) => {
+      const answer = answers[i]
+      stored[button][gesture] = answer ? free3StoredCombo(answer, button, gesture) : null
+    })
+    device.stored = stored
+  }
   return device
 }
 

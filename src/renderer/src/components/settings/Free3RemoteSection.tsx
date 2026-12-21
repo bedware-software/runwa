@@ -73,6 +73,7 @@ function deviceSummary(status: Free3Status): string {
   if (status.battery !== undefined) parts.push(`battery ${status.battery}%`)
   if (status.port) parts.push(`port ${status.port}`)
   if (status.address) parts.push(`Bluetooth address ${status.address}`)
+  parts.push(status.layoutRead ? 'layout read from the device' : 'cannot report its layout (firmware patch v2 can)')
   return parts.join(' · ')
 }
 
@@ -80,7 +81,7 @@ function deviceSummary(status: Free3Status): string {
 const BLUETOOTH_WRITE = CURRENT_OS === 'windows'
 
 const DEVICE_NOTE =
-  'While the cable is in, the buttons do not follow the layout: the device sends Ctrl+C, Ctrl+V and Ctrl+X. The device cannot report its layout, so the table below shows what this computer wrote last, not what another computer may have written since.'
+  'While the cable is in, the buttons do not follow the layout: the device sends Ctrl+C, Ctrl+V and Ctrl+X. With firmware patch v2 the device reports its layout whenever it is found, and the table below takes it, keeping only edits not written yet; with older firmware the table shows what this computer wrote last, not what another computer may have written since. The layout is read for the position the slider is at: keep it at P.'
 
 /** What to do when the device is not there. */
 function absentHint(status: Free3Status): string {
@@ -116,8 +117,9 @@ function isPending(gesture: Free3Gesture, combo: string, writtenCombo: string): 
  * "Write to device", which sends the layout that way (the cable when it is
  * in, otherwise Bluetooth; Windows only so far). "Buttons" is the layout:
  * one key combination for each button and gesture, kept in the module
- * config. The remote cannot be read back, so
- * the module also keeps the layout it wrote last and shows what differs.
+ * config. The module also keeps the layout the remote has - read from it
+ * when its firmware can report it (patch v2), else what this computer wrote
+ * last - and shows what differs.
  */
 export function Free3RemoteSection() {
   const storedConfig = useSettingsStore((s) => s.settings?.modules[FREE3_ID]?.config)

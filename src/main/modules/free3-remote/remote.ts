@@ -1,11 +1,13 @@
 import {
   FREE3_ID,
+  adoptFree3Stored,
   FREE3_WRITTEN_KEY,
   free3LayoutSettings,
   readFree3Layout,
   serializeFree3Layout,
   type Free3Away,
   type Free3Status,
+  type Free3Stored,
   type Free3WriteResult
 } from '@shared/free3-remote'
 import { settingsStore } from '../../settings-store'
@@ -13,8 +15,8 @@ import { free3BleProbe, free3BleSend } from './ble'
 import { free3Probe, free3Send } from './link'
 
 /**
- * What the Settings page asks for: is the remote there, and write the saved
- * layout to it. The remote is reached over the USB cable (link.ts) when it
+ * What the Settings page asks for: is the remote there (and, with firmware
+ * patch v2, what layout it stores), and write the saved layout to it. The remote is reached over the USB cable (link.ts) when it
  * is plugged in, otherwise over Bluetooth (ble.ts). The cable goes first:
  * it is the way that works on every system.
  */
@@ -32,15 +34,29 @@ export function free3Status(): Promise<Free3Status> {
   return oneAtATime(async () => {
     try {
       const wired = await free3Probe()
-      if (wired) return { connected: true, link: 'usb', ...wired }
+      if (wired) {
+        const { stored, ...device } = wired
+        return { connected: true, link: 'usb', ...device, layoutRead: adopt(stored) }
+      }
       const air = await free3BleProbe()
-      return typeof air === 'string'
-        ? { connected: false, bluetooth: air }
-        : { connected: true, link: 'bluetooth', ...air }
+      if (typeof air === 'string') return { connected: false, bluetooth: air }
+      const { stored, ...device } = air
+      return { connected: true, link: 'bluetooth', ...device, layoutRead: adopt(stored) }
     } catch (err) {
       return { connected: false, error: err instanceof Error ? err.message : String(err) }
     }
   })
+}
+
+/**
+ * The remote is the truth: what it reported goes into the table (see
+ * adoptFree3Stored). False when its firmware cannot report a layout.
+ */
+function adopt(stored: Free3Stored | undefined): boolean {
+  if (!stored) return false
+  const patch = adoptFree3Stored(settingsStore.get().modules[FREE3_ID]?.config, stored)
+  if (patch) settingsStore.patchModuleConfig(FREE3_ID, patch)
+  return true
 }
 
 const AWAY: Record<Free3Away, string> = {
