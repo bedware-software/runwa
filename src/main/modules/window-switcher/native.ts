@@ -124,6 +124,9 @@ export function focusWindow(id: string): boolean {
  * freezes the main process — palette hide included — for the whole switch.
  * Windows callers stay on `focusWindow`: SetForegroundWindow's foreground
  * lock depends on the calling thread.
+ *
+ * Not for Runwa's own windows on macOS: the native side won't raise them off
+ * the main thread. `focusListedWindow` sends those to Electron.
  */
 export function focusWindowAsync(id: string): Promise<boolean> {
   return loadAddon().focusWindowAsync(id)

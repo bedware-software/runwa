@@ -54,6 +54,11 @@ extern "C" {
     fn proc_pidpath(pid: c_int, buffer: *mut c_void, buffersize: u32) -> c_int;
 }
 
+// libpthread, part of libSystem: non-zero on the process's main thread.
+extern "C" {
+    fn pthread_main_np() -> c_int;
+}
+
 /// Resolve a PID to the enclosing `.app` bundle (e.g.
 /// `/Applications/Finder.app`), falling back to the raw executable path when
 /// the process isn't inside a bundle. Returns `None` when `proc_pidpath`
@@ -549,6 +554,20 @@ struct CachedAxWindow {
 static AX_CACHE: LazyLock<Mutex<HashMap<String, CachedAxWindow>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
+/// Whether this thread may make AX calls to `pid`. A call to another process
+/// is a message to it and works from any thread. A call to our own process is
+/// served right here, on the calling thread, and runs AppKit code: off the
+/// main thread, AXRaise ends in `makeKeyAndOrderFront:` and AppKit kills the
+/// app ("Must only be used from the main thread"). Every path that reads or
+/// acts on an app's AX elements asks this first.
+fn ax_allowed_on_this_thread(pid: u32) -> bool {
+    ax_allowed(pid, std::process::id(), unsafe { pthread_main_np() } != 0)
+}
+
+fn ax_allowed(pid: u32, own_pid: u32, on_main_thread: bool) -> bool {
+    pid != own_pid || on_main_thread
+}
+
 /// Copy an AX attribute into an owned CFTypeRef (+1 retain). Returns `None`
 /// when the attribute is absent, not set, or the process doesn't grant
 /// permission — all "nothing to see here" cases for our purposes.
@@ -964,7 +983,9 @@ pub fn get_foreground_window() -> napi::Result<String> {
 /// AXWindows list, and run `action` on it. Returns the action's result, or
 /// `false` when the app element / window list / matching window can't be
 /// resolved (no AX permission, app backgrounded on another Space — AX
-/// answers `kAXErrorCannotComplete` for those — or the window is gone).
+/// answers `kAXErrorCannotComplete` for those — or the window is gone), or
+/// when it is a window of our own and this isn't the main thread
+/// (`ax_allowed_on_this_thread`).
 ///
 /// CGWindowID matching (via the private `_AXUIElementGetWindow`) is the
 /// only reliable way to cross-reference CG and AX for Chromium-family
@@ -977,6 +998,9 @@ fn with_ax_window_by_cg_id(
     target_wid: u32,
     action: impl Fn(AXUIElementRef) -> bool,
 ) -> bool {
+    if !ax_allowed_on_this_thread(pid) {
+        return false;
+    }
     let app = unsafe { AXUIElementCreateApplication(pid as c_int) };
     if app.is_null() {
         return false;
@@ -1066,6 +1090,9 @@ pub fn close_window(id: &str) -> napi::Result<bool> {
         let Some(entry) = cache.get(&format!("ax:{key}")) else {
             return Ok(false);
         };
+        if !ax_allowed_on_this_thread(entry.pid) {
+            return Ok(false);
+        }
         return Ok(press_ax_close_button(entry.window.0));
     }
 
@@ -1196,6 +1223,9 @@ fn focus_ax_window(cache_key_suffix: &str) -> bool {
     let Some(entry) = cache.get(&id) else {
         return false;
     };
+    if !ax_allowed_on_this_thread(entry.pid) {
+        return false;
+    }
 
     let attr_frontmost = CFString::from_static_string("AXFrontmost");
     let action_raise = CFString::from_static_string("AXRaise");
@@ -1221,6 +1251,28 @@ fn focus_ax_window(cache_key_suffix: &str) -> bool {
         )
     };
 
-    let _ = entry.pid; // kept for future per-pid NSRunningApplication fallback
     raise_err == K_AX_ERROR_SUCCESS
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn own_windows_are_reached_through_ax_only_on_the_main_thread() {
+        assert!(!ax_allowed(412, 412, false));
+        assert!(ax_allowed(412, 412, true));
+        assert!(ax_allowed(7, 412, false));
+        assert!(ax_allowed(7, 412, true));
+    }
+
+    #[test]
+    fn a_worker_thread_cannot_raise_a_window_of_its_own_process() {
+        let raised = std::thread::spawn(|| {
+            let own = std::process::id();
+            assert!(!ax_allowed_on_this_thread(own));
+            raise_ax_window_by_cg_id(own, 1)
+        });
+        assert!(!raised.join().unwrap());
+    }
 }
