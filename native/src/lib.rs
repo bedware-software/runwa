@@ -130,6 +130,57 @@ pub fn focus_window_async(id: String) -> napi::bindgen_prelude::AsyncTask<FocusW
     napi::bindgen_prelude::AsyncTask::new(FocusWindowTask { id })
 }
 
+/// Where a listed window is: "minimized" (in the Dock), "hidden" (its app was
+/// hidden with Cmd+H) or "shown" (on some Space, not necessarily this one).
+/// macOS-only; "shown" elsewhere.
+#[napi]
+pub fn get_window_visibility(id: String) -> String {
+    #[cfg(target_os = "macos")]
+    {
+        macos::window_visibility(&id).to_string()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = id;
+        "shown".to_string()
+    }
+}
+
+pub struct UnminimizeWindowTask {
+    id: String,
+}
+
+impl napi::Task for UnminimizeWindowTask {
+    type Output = bool;
+    type JsValue = bool;
+
+    fn compute(&mut self) -> napi::Result<bool> {
+        #[cfg(target_os = "macos")]
+        {
+            Ok(macos::unminimize_window(&self.id))
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = &self.id;
+            Ok(false)
+        }
+    }
+
+    fn resolve(&mut self, _env: napi::Env, output: bool) -> napi::Result<bool> {
+        Ok(output)
+    }
+}
+
+/// Bring a minimized window out of the Dock (macOS, needs Accessibility). On
+/// a worker thread: the owning app answers the request, and a busy one would
+/// hold the main thread.
+#[napi]
+pub fn unminimize_window_async(
+    id: String,
+) -> napi::bindgen_prelude::AsyncTask<UnminimizeWindowTask> {
+    napi::bindgen_prelude::AsyncTask::new(UnminimizeWindowTask { id })
+}
+
 /// Ask a window to close — equivalent to clicking its close button.
 /// Windows posts `WM_CLOSE`; macOS presses the AX close button (requires
 /// Accessibility permission). The owning app keeps full control: it may

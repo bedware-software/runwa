@@ -42,6 +42,8 @@ interface NativeAddon {
   listWindows(currentDesktopOnly: boolean, hideSystemWindows: boolean): NativeWindow[]
   focusWindow(id: string): boolean
   focusWindowAsync(id: string): Promise<boolean>
+  getWindowVisibility(id: string): 'shown' | 'minimized' | 'hidden'
+  unminimizeWindowAsync(id: string): Promise<boolean>
   closeWindow(id: string): boolean
   getForegroundWindow(): string
   forceForegroundWindow(id: string): boolean
@@ -130,6 +132,24 @@ export function focusWindow(id: string): boolean {
  */
 export function focusWindowAsync(id: string): Promise<boolean> {
   return loadAddon().focusWindowAsync(id)
+}
+
+/**
+ * macOS: whether a listed window sits in the Dock (`minimized`), was hidden
+ * along with its app by Cmd+H (`hidden`), or is on some Space (`shown`).
+ * Always `shown` on other platforms.
+ */
+export function getWindowVisibility(id: string): 'shown' | 'minimized' | 'hidden' {
+  return loadAddon().getWindowVisibility(id)
+}
+
+/**
+ * macOS: bring a minimized window out of the Dock. Resolves to false without
+ * the Accessibility permission, when the window is gone, and on other
+ * platforms. Doesn't focus it.
+ */
+export function unminimizeWindowAsync(id: string): Promise<boolean> {
+  return loadAddon().unminimizeWindowAsync(id)
 }
 
 /**

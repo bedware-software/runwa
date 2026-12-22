@@ -92,6 +92,7 @@ Launches installed applications. The app list and its icons are built in the bac
 - macOS: helper apps whose name starts with a dot are hidden by default.
 - Additional folders, one per line, scanned up to three levels deep.
 - On Windows, `Enter` on an app that is already running focuses its window; `Alt+Enter` starts a new instance.
+- On macOS, Finder goes to its open window, switching to the desktop it is on, brings a minimized one out of the Dock, or opens the home folder when there is none.
 - `Ctrl+R` rescans the app list.
 
 ### Window Switcher

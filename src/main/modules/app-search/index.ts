@@ -9,6 +9,7 @@ import {
 } from './enumerator'
 import { launchApp } from './launcher'
 import { tryFocusRunningInstance } from './focus-running'
+import { tryGoToFinderWindow } from './focus-finder'
 import { getIconDataUrlSync, warmIconCache } from '../../icon-cache'
 import { fuzzyScore } from '../../fuzzy-match'
 import { aliasFor } from './pure/dedupe'
@@ -327,6 +328,11 @@ export function createAppSearchModule(): PaletteModule {
       // launch, which was the old unconditional behavior.
       if (item.action.newInstance !== true && tryFocusRunningInstance(entry)) {
         return { dismissPalette: true }
+      }
+      // macOS: Finder is the one app that activating doesn't lead to its
+      // window on another Space. The palette is hidden inside already.
+      if (item.action.newInstance !== true && tryGoToFinderWindow(entry)) {
+        return { dismissPalette: false }
       }
       const ok = await launchApp(entry, { asAdmin: elevatedIds.has(entry.id) })
       if (!ok) invalidateAppCache()

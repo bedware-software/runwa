@@ -309,6 +309,7 @@ extern "C" {
 #[link(name = "CoreFoundation", kind = "framework")]
 extern "C" {
     static kCFBooleanTrue: CFTypeRef;
+    static kCFBooleanFalse: CFTypeRef;
 }
 
 #[link(name = "CoreGraphics", kind = "framework")]
@@ -1109,6 +1110,62 @@ fn raise_ax_window_by_cg_id(pid: u32, target_wid: u32) -> bool {
             AXUIElementPerformAction(win, action_raise.as_concrete_TypeRef() as CFStringRef)
         };
         raise_err == K_AX_ERROR_SUCCESS
+    })
+}
+
+// ─── Minimized and hidden windows ───────────────────────────────────────────
+
+/// `{pid}:{cg_window_id}` → its parts; `None` for any other id.
+fn parse_cg_id(id: &str) -> Option<(u32, u32)> {
+    let (pid, wid) = id.split_once(':')?;
+    Some((pid.parse().ok()?, wid.parse().ok()?))
+}
+
+/// "minimized", "hidden" (with its app, Cmd+H) or "shown". Reads the tags
+/// `is_window_reachable` relies on; "shown" when SkyLight can't answer.
+pub fn window_visibility(id: &str) -> &'static str {
+    let (Some((_, wid)), Some(sls)) = (parse_cg_id(id), SKYLIGHT.as_ref()) else {
+        return "shown";
+    };
+    unsafe {
+        let mut ordered_in: u8 = 0;
+        if (sls.window_is_ordered_in)(sls.connection, wid, &mut ordered_in) != 0 || ordered_in != 0
+        {
+            return "shown";
+        }
+        let mut tags: u64 = 0;
+        if (sls.get_window_tags)(sls.connection, wid, &mut tags, 64) != 0 {
+            return "shown";
+        }
+        if tags & WINDOW_TAG_MINIMIZED != 0 {
+            "minimized"
+        } else if tags & WINDOW_TAG_HIDDEN_WITH_APP != 0 {
+            "hidden"
+        } else {
+            "shown"
+        }
+    }
+}
+
+/// Clear AXMinimized on the window. False without Accessibility or when the
+/// window can't be found.
+pub fn unminimize_window(id: &str) -> bool {
+    let Some((pid, wid)) = parse_cg_id(id) else {
+        return false;
+    };
+    if !is_accessibility_trusted() {
+        return false;
+    }
+    let attr_minimized = CFString::from_static_string("AXMinimized");
+    with_ax_window_by_cg_id(pid, wid, |win| {
+        let err = unsafe {
+            AXUIElementSetAttributeValue(
+                win,
+                attr_minimized.as_concrete_TypeRef() as CFStringRef,
+                kCFBooleanFalse as CFTypeRef,
+            )
+        };
+        err == K_AX_ERROR_SUCCESS
     })
 }
 
