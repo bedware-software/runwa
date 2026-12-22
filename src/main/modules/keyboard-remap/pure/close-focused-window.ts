@@ -3,6 +3,7 @@ export interface ClosableWindow {
   isDestroyed(): boolean
   isVisible(): boolean
   close(): void
+  once(event: 'closed', listener: () => void): unknown
 }
 
 /**
@@ -14,7 +15,9 @@ export interface ClosableWindow {
  * frontmost. Order matters for that reason:
  *
  *   1. the palette is open → hide it, as Esc does;
- *   2. a window of Runwa has focus → close it, as its close button does;
+ *   2. a window of Runwa has focus → close it, as its close button does, and
+ *      once it is gone hand focus back (`refocusAfterOwnClose`): macOS leaves
+ *      the app under it named in the menu bar with no window in focus;
  *   3. otherwise → the native close of another app's focused window, which
  *      closes nothing when it can't tell which window that is.
  *
@@ -24,6 +27,7 @@ export async function closeFocusedWindow(options: {
   paletteOpen: () => boolean
   hidePalette: () => void
   focusedOwnWindow: () => ClosableWindow | null
+  refocusAfterOwnClose: () => void
   closeForeign: () => Promise<string>
 }): Promise<string> {
   if (options.paletteOpen()) {
@@ -32,6 +36,8 @@ export async function closeFocusedWindow(options: {
   }
   const own = options.focusedOwnWindow()
   if (own && !own.isDestroyed() && own.isVisible()) {
+    // Only once it is really gone: the window may still refuse to close.
+    own.once('closed', options.refocusAfterOwnClose)
     own.close()
     return "closed Runwa's own window"
   }
