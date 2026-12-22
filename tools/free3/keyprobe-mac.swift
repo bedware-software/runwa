@@ -38,6 +38,14 @@ func describe(_ bytes: [UInt8]) -> String {
     return "\(hex)   modifier byte: [\(mods.joined(separator: " "))]  key slots: [\(keys.joined(separator: " "))]"
 }
 
+// Input Monitoring belongs to the app macOS holds responsible for this process (the terminal, or
+// whatever started it). Asking puts that app into the list, so the owner has a switch to turn on.
+if IOHIDCheckAccess(kIOHIDRequestTypeListenEvent) != kIOHIDAccessTypeGranted {
+    _ = IOHIDRequestAccess(kIOHIDRequestTypeListenEvent)
+    print("No Input Monitoring yet. Turn it on for this terminal in System Settings > Privacy & Security > Input Monitoring, quit the terminal with Cmd+Q, open it again and rerun.")
+    exit(2)
+}
+
 let manager = IOHIDManagerCreate(kCFAllocatorDefault, IOOptionBits(kIOHIDOptionsTypeNone))
 IOHIDManagerSetDeviceMatching(manager, nil)
 IOHIDManagerScheduleWithRunLoop(manager, CFRunLoopGetCurrent(), CFRunLoopMode.defaultMode.rawValue)
