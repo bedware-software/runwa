@@ -73,7 +73,13 @@ function deviceSummary(status: Free3Status): string {
   if (status.battery !== undefined) parts.push(`battery ${status.battery}%`)
   if (status.port) parts.push(`port ${status.port}`)
   if (status.address) parts.push(`Bluetooth address ${status.address}`)
-  parts.push(status.layoutRead ? 'layout read from the device' : 'cannot report its layout (firmware patch v2 can)')
+  parts.push(
+    status.layoutRead
+      ? 'layout read from the device'
+      : status.link === 'bluetooth'
+        ? 'layout not read (over Bluetooth it takes firmware patch v4)'
+        : 'layout not read (it takes firmware patch v3)'
+  )
   return parts.join(' · ')
 }
 
@@ -81,7 +87,7 @@ function deviceSummary(status: Free3Status): string {
 const BLUETOOTH_WRITE = CURRENT_OS === 'windows' || CURRENT_OS === 'macos'
 
 const DEVICE_NOTE =
-  'While the cable is in, the buttons do not follow the layout: the device sends Ctrl+C, Ctrl+V and Ctrl+X. With firmware patch v2 the device reports its layout whenever it is found, and the table below takes it, keeping only edits not written yet; with older firmware the table shows what this computer wrote last, not what another computer may have written since. The layout is read for the position the slider is at: keep it at P.'
+  'While the cable is in, the buttons do not follow the layout: the device sends Ctrl+C, Ctrl+V and Ctrl+X. With firmware patch v4 the device reports its layout whenever it is found (v3: only over the cable), and the table below takes it, keeping only edits not written yet; otherwise the table shows what this computer wrote last, not what another computer may have written since. The layout is read for the position the slider is at: keep it at P.'
 
 /** What to do when the device is not there. */
 function absentHint(status: Free3Status): string {
@@ -118,7 +124,7 @@ function isPending(gesture: Free3Gesture, combo: string, writtenCombo: string): 
  * in, otherwise Bluetooth; Windows and macOS). "Buttons" is the layout:
  * one key combination for each button and gesture, kept in the module
  * config. The module also keeps the layout the remote has - read from it
- * when its firmware can report it (patch v2), else what this computer wrote
+ * when its firmware can report it (patch v4, over the cable v3), else what this computer wrote
  * last - and shows what differs.
  */
 export function Free3RemoteSection() {

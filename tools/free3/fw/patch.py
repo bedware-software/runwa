@@ -322,15 +322,22 @@ pre_handler:
 ; r9 = 0 USB / 1 Bluetooth, r8 = the Bluetooth connection. t = "k<button 1..3><0 double / 1 long / 2 click>":
 ; the stored setting of that slot (slider position as now) goes back as it is, "{{}}" when there is none.
 ; Returns 0 for "model" (stock answer follows), anything else skips it.
+; (v4) A digit 0..7 after the kind asks for one piece of the record, bytes 128 * digit onwards, 128 at most: a
+; Bluetooth answer longer than one packet is dropped by stock code (182 bytes on a Mac). Past the end: "{{}}".
 get_slot:
-    [--sp] = {{rets, r4}}
+    [--sp] = {{rets, r6-r4}}
     r4 = r0
     call @A:0x2117f84                 ; t == "model"?
     if (r0 == 0) goto @gs_ret
     r0 = b[r4+0] (u)
     if (r0 != 107) goto @gs_no        ; not "k..." (r0 may be 0 here: t = "")
-    r0 = b[r4+3] (u)
-    if (r0 != 0) goto @gs_no          ; longer than three characters
+    r5 = b[r4+3] (u)                  ; 0: the whole record; "0".."7": a piece
+    if (r5 == 0) goto @gs_kind
+    r0 = b[r4+4] (u)
+    if (r0 != 0) goto @gs_no          ; longer than four characters
+    r1 = r5 + -48
+    if (r1 > 7) goto @gs_no
+gs_kind:
     r1 = b[r4+2] (u)
     r1 += -48
     if (r1 > 2) goto @gs_no
@@ -347,6 +354,9 @@ gs_pos:
     r2 += 4
     call @load_at                     ; the buffer: the record, or zeros
     r4 = {BUF}
+    r0 = r5 & 0xF                     ; 0 for the whole record
+    r0 = r0 << 7
+    r4 += r0
     r0 = r4
     call @A:0x2117f8c                 ; strlen
     r1 = r0
@@ -355,6 +365,10 @@ gs_pos:
     h[r4+0] = r0                      ; "{{}}"
     r1 = 2
 gs_send:
+    if (r5 == 0) goto @gs_out
+    if (r1 <= 128) goto @gs_out
+    r1 = 128
+gs_out:
     r0 = r4
     if (r9 != 0) goto @gs_ble
     call @0x11ede                     ; USB: cdc write (data, length)
@@ -365,7 +379,7 @@ gs_ble:
 gs_no:
     r0 = 1
 gs_ret:
-    {{pc, r4}} = [sp++]
+    {{pc, r6-r4}} = [sp++]
 """
 
 

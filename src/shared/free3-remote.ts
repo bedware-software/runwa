@@ -310,9 +310,29 @@ const SLOT_KINDS: Record<Free3Gesture, number> = { double: 0, long: 1, click: 2 
  * with the stored setting exactly as it was written - the `set` command
  * itself, a blank in front when the gesture was switched off - or `{}` when
  * the slot holds nothing. Older firmware does not answer at all.
+ *
+ * With `piece` (firmware patch v4) a digit follows and the answer is that
+ * piece of the setting, 128 bytes, or `{}` past its end. This is how it is
+ * read over Bluetooth: the remote drops an answer longer than one packet, and
+ * on a Mac a packet carries 182 bytes while Cmd+D takes 211.
  */
-export function free3SlotQuery(button: Free3Button, gesture: Free3Gesture): string {
-  return JSON.stringify({ o: 'get', t: `k${button}${SLOT_KINDS[gesture]}` })
+export function free3SlotQuery(button: Free3Button, gesture: Free3Gesture, piece?: number): string {
+  return JSON.stringify({ o: 'get', t: `k${button}${SLOT_KINDS[gesture]}${piece ?? ''}` })
+}
+
+/** How many pieces of 128 bytes the longest setting (460 bytes) takes. */
+export const FREE3_SLOT_PIECES = 4
+
+/** The setting put together from its pieces in order; null while a piece is missing. */
+export function free3JoinPieces(pieces: ReadonlyArray<string | null>): string | null {
+  let text = ''
+  for (const piece of pieces) {
+    if (piece === null) return null
+    text += piece
+    const end = free3ObjectEnd(text)
+    if (end >= 0) return text.slice(0, end)
+  }
+  return null
 }
 
 /**
@@ -646,7 +666,7 @@ export interface Free3Status {
   /** Its Bluetooth address as it prints it, e.g. `AA-BB-CC-DD-EE-FF`. */
   address?: string
   /**
-   * True when the layout was read from the device (firmware patch v2) and
+   * True when the layout was read from the device (firmware patch v4) and
    * taken into the table; false when the firmware cannot report it.
    */
   layoutRead?: boolean

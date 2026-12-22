@@ -49,7 +49,7 @@ export interface Free3Device extends Free3Port {
   battery?: number
   /** Bluetooth address as the remote prints it, e.g. `AA-BB-CC-DD-EE-FF`. */
   address?: string
-  /** The layout it stores; only firmware patch v2 can report it. */
+  /** The layout it stores; only firmware patch v2 and later can report it. */
   stored?: Free3Stored
 }
 

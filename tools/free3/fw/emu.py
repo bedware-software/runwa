@@ -376,6 +376,10 @@ class Emu:
         if m: return self.put(m.group(1), g(m.group(2)) + int(m.group(3)))
         m = re.fullmatch(r'(r\d+) = (r\d+) \+ (r\d+)', text)
         if m: return self.put(m.group(1), g(m.group(2)) + g(m.group(3)))
+        m = re.fullmatch(r'(r\d+) = (r\d+) & (0x[0-9A-Fa-f]+|\d+)', text)
+        if m: return self.put(m.group(1), g(m.group(2)) & int(m.group(3), 0))
+        m = re.fullmatch(r'(r\d+) = (r\d+) << (\d+)', text)
+        if m: return self.put(m.group(1), g(m.group(2)) << int(m.group(3)))
         m = re.fullmatch(r'(r\d+) \+= (r\d+)', text)
         if m: return self.put(m.group(1), g(m.group(1)) + g(m.group(2)))
         m = re.fullmatch(r'(r\d+) \+= (-?\d+)', text)
@@ -644,10 +648,28 @@ def main():
     e.vm[IDS[('long', 3)][1]] = big
     r, sent, _ = get(e, b'k31', False)
     res.append(expect(f'get of a long setting ({len(big)} bytes) comes back whole', [(0, sent)], [([('usb', big)], 0, 0)]))
+    # v4: the same record in pieces of 128 bytes, each fits a Bluetooth packet of a Mac (182 bytes)
+    for text in (big, off, setting('click', 1), b'{' + b'x' * 126 + b'}', b'{' + b'x' * 127 + b'}', b'{' + b'x' * 1020 + b'}'):
+        for ble in (False, True):
+            got = []
+            for piece in range(8):
+                e = fresh(img, [])
+                e.vm[IDS[('long', 3)][1]] = text
+                r, sent, reads = get(e, b'k31%d' % piece, ble)
+                want = text[piece * 128:piece * 128 + 128] or b'{}'
+                got.append((r != 0, reads, sent) == (True, [IDS[('long', 3)][1]], [('ble', want, 0x77)] if ble else [('usb', want)]))
+            res.append(expect(f'get in pieces: {len(text)} bytes over {"Bluetooth" if ble else "USB"}', [(0, got)], [([True] * 8, 0, 0)]))
+    e = fresh(img, [])
+    r, sent, _ = get(e, b'k100', True)
+    res.append(expect('get of piece 0 of an empty slot -> {}', [(0, r != 0, sent)], [(True, [('ble', b'{}', 0x77)], 0, 0)]))
+    e = fresh(img, [])
+    e.wb(S + 3, 255)
+    r, sent, reads = get(e, b'k120', False)
+    res.append(expect('get of a piece: position not known -> P', [(0, r != 0, reads)], [(True, [IDS[('click', 1)][0]], 0, 0)]))
     e = fresh(img, [])
     r, sent, reads = get(e, b'model', False)
     res.append(expect('get model: strcmp result 0, the stock answer follows', [(0, r, sent, reads)], [(0, [], [], 0, 0)]))
-    for t in (b'battery', b'firmware', b'k', b'k1', b'k13', b'k40', b'k01', b'k1/', b'k111', b'K11', b'x11', b''):
+    for t in (b'battery', b'firmware', b'k', b'k1', b'k13', b'k40', b'k01', b'k1/', b'k118', b'k11/', b'k11a', b'k1111', b'k410', b'k130', b'K11', b'x11', b''):
         e = fresh(img, [])
         r, sent, reads = get(e, t, True)
         res.append(expect(f'get {t.decode()!r}: no answer, no read, the stock answer skipped',
