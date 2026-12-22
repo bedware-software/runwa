@@ -7,6 +7,8 @@ import {
   FREE3_WRITTEN_KEY,
   adoptFree3Stored,
   emptyFree3Layout,
+  FREE3_SLOT_PIECES,
+  free3JoinPieces,
   free3LayoutSettings,
   free3ObjectEnd,
   free3SlotQuery,
@@ -28,6 +30,33 @@ test('the slot query names button and gesture the way the patch reads them', () 
   assert.equal(free3SlotQuery(1, 'double'), '{"o":"get","t":"k10"}')
   assert.equal(free3SlotQuery(2, 'long'), '{"o":"get","t":"k21"}')
   assert.equal(free3SlotQuery(3, 'click'), '{"o":"get","t":"k32"}')
+})
+
+test('a piece of a slot is asked for with one more digit', () => {
+  assert.equal(free3SlotQuery(1, 'click', 0), '{"o":"get","t":"k120"}')
+  assert.equal(free3SlotQuery(3, 'long', 3), '{"o":"get","t":"k313"}')
+})
+
+/** What firmware patch v4 answers to a piece query. */
+const pieceOf = (record: string, piece: number): string =>
+  record.slice(piece * 128, piece * 128 + 128) || '{}'
+
+test('a setting read in pieces comes back whole, and each piece fits a packet of a Mac', () => {
+  const { settings } = free3LayoutSettings(FULL)
+  for (const { message } of [...settings, { message: '{}' }]) {
+    const pieces = Array.from({ length: FREE3_SLOT_PIECES }, (_, i) => pieceOf(message, i))
+    assert.ok(pieces.every((piece) => piece.length <= 182))
+    assert.equal(free3JoinPieces(pieces), message)
+  }
+  assert.ok(settings.some((s) => s.message.length > 3 * 128))
+})
+
+test('a setting with a missing piece is not read, never read wrong', () => {
+  const long = free3LayoutSettings(FULL).settings.find((s) => s.message.length > 3 * 128)!.message
+  assert.equal(free3JoinPieces([pieceOf(long, 0)]), null)
+  assert.equal(free3JoinPieces([pieceOf(long, 0), null, pieceOf(long, 2), pieceOf(long, 3)]), null)
+  assert.equal(free3JoinPieces([null]), null)
+  assert.equal(free3JoinPieces([]), null)
 })
 
 test('an object ends at its own closing brace, not at the first one', () => {

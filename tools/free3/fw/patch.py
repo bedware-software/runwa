@@ -39,7 +39,11 @@ WAIT_TICKS = 100          # at most 1 s for the previous button's macro to finis
 SRC = f"""
 ; ===== load_slot(r0 = button 1..3, r1 = 0 double / 1 long) -> r0 = 1 when the slot holds a JSON setting
 load_slot:
-    [--sp] = {{rets, r6-r4}}
+    r2 = {S}
+    r2 = b[r2+3] (u)                  ; slider position: 4 = P, 5 = M, 6 = R
+load_at:                              ; the same for the position in r2
+    [--sp] = {{rets, r7-r4}}
+    r7 = r2
     r4 = r0
     r5 = r1
     r6 = {BUF}
@@ -53,9 +57,7 @@ load_slot:
     r0 += -1                          ; kind * 3 + button - 1
     r1 = &idtab
     r0 = h[r1+r0<<1] (u)              ; offset of the stock VM-id table for this slot
-    r1 = {S}
-    r1 = b[r1+3] (u)                  ; slider position: 4 = P, 5 = M, 6 = R
-    r0 += r1
+    r0 += r7
     r1 = {A1}
     r0 = b[r0+r1] (u)                 ; VM id, the same table the stock writer uses
     if (r0 == 0) goto @ls_no
@@ -66,10 +68,10 @@ load_slot:
     if (r0 == 123) goto @ls_yes
 ls_no:
     r0 = 0
-    {{pc, r6-r4}} = [sp++]
+    {{pc, r7-r4}} = [sp++]
 ls_yes:
     r0 = 1
-    {{pc, r6-r4}} = [sp++]
+    {{pc, r7-r4}} = [sp++]
 idtab:
     .half 452, 494, 473, 487, 501, 515    ; double 1, 2, 3; long 1, 2, 3
     .half 410, 424, 438                   ; click 1, 2, 3 (only get_slot asks for them)
@@ -320,15 +322,22 @@ pre_handler:
 ; r9 = 0 USB / 1 Bluetooth, r8 = the Bluetooth connection. t = "k<button 1..3><0 double / 1 long / 2 click>":
 ; the stored setting of that slot (slider position as now) goes back as it is, "{{}}" when there is none.
 ; Returns 0 for "model" (stock answer follows), anything else skips it.
+; (v4) A digit 0..7 after the kind asks for one piece of the record, bytes 128 * digit onwards, 128 at most: a
+; Bluetooth answer longer than one packet is dropped by stock code (182 bytes on a Mac). Past the end: "{{}}".
 get_slot:
-    [--sp] = {{rets, r4}}
+    [--sp] = {{rets, r6-r4}}
     r4 = r0
     call @A:0x2117f84                 ; t == "model"?
     if (r0 == 0) goto @gs_ret
     r0 = b[r4+0] (u)
     if (r0 != 107) goto @gs_no        ; not "k..." (r0 may be 0 here: t = "")
-    r0 = b[r4+3] (u)
-    if (r0 != 0) goto @gs_no          ; longer than three characters
+    r5 = b[r4+3] (u)                  ; 0: the whole record; "0".."7": a piece
+    if (r5 == 0) goto @gs_kind
+    r0 = b[r4+4] (u)
+    if (r0 != 0) goto @gs_no          ; longer than four characters
+    r1 = r5 + -48
+    if (r1 > 7) goto @gs_no
+gs_kind:
     r1 = b[r4+2] (u)
     r1 += -48
     if (r1 > 2) goto @gs_no
@@ -336,8 +345,18 @@ get_slot:
     r0 += -49
     if (r0 > 2) goto @gs_no
     r0 += 1
-    call @load_slot                   ; the buffer: the record, or zeros
+    r2 = {S}
+    r2 = b[r2+3] (u)
+    r2 += -4
+    if (r2 <= 2) goto @gs_pos
+    r2 = 0                            ; (v3) no position yet (255: running from USB power): P, the one Runwa writes
+gs_pos:
+    r2 += 4
+    call @load_at                     ; the buffer: the record, or zeros
     r4 = {BUF}
+    r0 = r5 & 0xF                     ; 0 for the whole record
+    r0 = r0 << 7
+    r4 += r0
     r0 = r4
     call @A:0x2117f8c                 ; strlen
     r1 = r0
@@ -346,6 +365,10 @@ get_slot:
     h[r4+0] = r0                      ; "{{}}"
     r1 = 2
 gs_send:
+    if (r5 == 0) goto @gs_out
+    if (r1 <= 128) goto @gs_out
+    r1 = 128
+gs_out:
     r0 = r4
     if (r9 != 0) goto @gs_ble
     call @0x11ede                     ; USB: cdc write (data, length)
@@ -356,7 +379,7 @@ gs_ble:
 gs_no:
     r0 = 1
 gs_ret:
-    {{pc, r4}} = [sp++]
+    {{pc, r6-r4}} = [sp++]
 """
 
 
