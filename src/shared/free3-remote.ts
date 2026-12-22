@@ -290,14 +290,107 @@ export const FREE3_OFFERED_KEYS: readonly string[] = [
 // ---- Wire format -----------------------------------------------------------
 
 /**
- * What the remote can be asked about itself. Nothing else can be read: there
- * is no query for the stored layout.
+ * What the remote can be asked about itself. The stored layout is read with
+ * `free3SlotQuery` instead.
  */
 export type Free3Question = 'model' | 'firmware' | 'battery' | 'mac'
 
 /** A query that changes nothing on the remote; `firmware` also wakes the link. */
 export function free3Query(question: Free3Question): string {
   return JSON.stringify({ o: 'get', t: question })
+}
+
+/** Gesture numbers of the slot query: the order the patch's slot table has them in. */
+const SLOT_KINDS: Record<Free3Gesture, number> = { double: 0, long: 1, click: 2 }
+
+/**
+ * The query that reads what one gesture of one button stores, for the slider
+ * position the remote is at: `{"o":"get","t":"k<button><0 double / 1 long /
+ * 2 click>"}`. Only firmware patch v2 (tools/free3/fw) knows it: it answers
+ * with the stored setting exactly as it was written - the `set` command
+ * itself, a blank in front when the gesture was switched off - or `{}` when
+ * the slot holds nothing. Older firmware does not answer at all.
+ */
+export function free3SlotQuery(button: Free3Button, gesture: Free3Gesture): string {
+  return JSON.stringify({ o: 'get', t: `k${button}${SLOT_KINDS[gesture]}` })
+}
+
+/**
+ * Where the first whole JSON object in `text` ends (the index after its
+ * closing brace), or -1 while it is not complete. Braces inside strings do
+ * not count.
+ */
+export function free3ObjectEnd(text: string): number {
+  const start = text.indexOf('{')
+  if (start < 0) return -1
+  let depth = 0
+  let inString = false
+  for (let i = start; i < text.length; i++) {
+    const ch = text[i]
+    if (inString) {
+      if (ch === '\\') i++
+      else if (ch === '"') inString = false
+    } else if (ch === '"') {
+      inString = true
+    } else if (ch === '{') {
+      depth++
+    } else if (ch === '}' && --depth === 0) {
+      return i + 1
+    }
+  }
+  return -1
+}
+
+/** Keys by the Windows virtual-key code a step carries. */
+const KEYS_BY_VK = new Map<number, Free3Key>()
+for (const key of [...MODIFIERS, ...Object.values(KEYS)]) {
+  if (!KEYS_BY_VK.has(key.vk)) KEYS_BY_VK.set(key.vk, key)
+}
+
+/**
+ * The key combination a stored setting sends, from the answer to
+ * `free3SlotQuery`: '' when the slot is empty or the gesture is switched off
+ * (stored with a blank in front), null when the setting is something the
+ * table cannot show - a preset, a mouse action, a key Runwa does not know,
+ * another button or slider position - or the answer is not a setting.
+ */
+export function free3StoredCombo(
+  answer: string,
+  button: Free3Button,
+  gesture: Free3Gesture
+): string | null {
+  const end = free3ObjectEnd(answer)
+  if (end < 0) return null
+  const start = answer.indexOf('{')
+  const body = answer.slice(start, end)
+  if (body.replace(/\s/g, '') === '{}') return ''
+  let stored: Record<string, unknown>
+  try {
+    const parsed = JSON.parse(body) as unknown
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null
+    stored = parsed as Record<string, unknown>
+  } catch {
+    return null
+  }
+  if (stored.o !== 'set' || stored.k !== button || stored.e !== gesture) return null
+  if (stored.s !== undefined && stored.s !== FREE3_POSITION) return null
+  // The patch reads a double click or a hold only when its text starts with
+  // `{`: one stored with a blank in front is switched off (free3ClearMessage).
+  // A click is read by stock code either way.
+  if (gesture !== 'click' && start > 0) return ''
+  if (stored.m !== 'keyboard' || !Array.isArray(stored.v)) return null
+  const labels: string[] = []
+  for (const step of stored.v as unknown[]) {
+    if (!step || typeof step !== 'object') return null
+    const { t, c } = step as { t?: unknown; c?: unknown }
+    if (t !== 'down') continue
+    const key = typeof c === 'number' ? KEYS_BY_VK.get(c) : undefined
+    if (!key) return null
+    labels.push(key.label)
+  }
+  if (labels.length === 0) return null
+  const parsed = parseFree3Combo(labels.join('+'))
+  return parsed.ok ? parsed.combo : null
 }
 
 /** How long the keys stay down, in ms. */
@@ -470,6 +563,48 @@ export function free3LayoutSettings(layout: Free3Layout): {
   return { settings, errors }
 }
 
+// ---- The layout read from the remote ---------------------------------------
+
+/**
+ * What the remote stores for each gesture, as far as it could be read: a
+ * combination, '' for none, null where the slot could not be read or holds
+ * something the table cannot show.
+ */
+export type Free3Stored = Record<Free3Button, Record<Free3Gesture, string | null>>
+
+/**
+ * Take what was read from the remote into the module config: the remote is
+ * the truth. Every gesture that was read becomes the "written" value; it
+ * also replaces the value in the table unless that one is an edit still
+ * waiting to be written (it differs from what this computer wrote last).
+ * Returns the config values to change, or null when nothing changes.
+ */
+export function adoptFree3Stored(
+  values: Record<string, unknown> | undefined,
+  stored: Free3Stored
+): Record<string, string> | null {
+  const layout = readFree3Layout(values)
+  const written = readFree3Written(values)
+  const nextLayout = emptyFree3Layout()
+  const nextWritten = emptyFree3Layout()
+  for (const button of FREE3_BUTTONS) {
+    for (const gesture of FREE3_GESTURES) {
+      const read = stored[button][gesture]
+      // An empty click is never written, so it never waits: it shows the remote's.
+      const mine = layout[button][gesture]
+      const waiting = mine !== written[button][gesture] && (gesture !== 'click' || mine !== '')
+      nextWritten[button][gesture] = read ?? written[button][gesture]
+      nextLayout[button][gesture] = read === null || waiting ? mine : read
+    }
+  }
+  const out: Record<string, string> = {}
+  const layoutText = serializeFree3Layout(nextLayout)
+  const writtenText = serializeFree3Layout(nextWritten)
+  if (layoutText !== serializeFree3Layout(layout)) out[FREE3_LAYOUT_KEY] = layoutText
+  if (writtenText !== serializeFree3Layout(written)) out[FREE3_WRITTEN_KEY] = writtenText
+  return Object.keys(out).length > 0 ? out : null
+}
+
 // ---- IPC results -----------------------------------------------------------
 
 /** How the remote is reached. The cable wins when both are there. */
@@ -500,6 +635,11 @@ export interface Free3Status {
   battery?: number
   /** Its Bluetooth address as it prints it, e.g. `AA-BB-CC-DD-EE-FF`. */
   address?: string
+  /**
+   * True when the layout was read from the device (firmware patch v2) and
+   * taken into the table; false when the firmware cannot report it.
+   */
+  layoutRead?: boolean
   /** Why it could not be reached, when it is there but did not answer. */
   error?: string
 }

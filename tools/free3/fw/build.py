@@ -1,6 +1,6 @@
 """Build the patched Free3 V0.14 flash image from a stock dump and run every offline check. No device involved.
 
-usage: build.py <stock dump.bin> <work dir>
+usage: build.py <stock dump.bin> <work dir> [<older patched image.bin, the one in the remote now>]
 Writes into the work dir: app-stock.bin, app-patched.bin, patch.lst, free3-v014-patched-flash.bin.
 The dump and everything built from it hold the Bluetooth pairing keys of the unit: keep the work dir out of git.
 """
@@ -21,7 +21,7 @@ steps = [
     ('run the patch in the interpreter: button timelines', ['emu.py', app_new, app_stock]),
     ('build the flash image', ['mkimage.py', dump, app_new, image]),
     ('check the image the way the boot loader reads it', ['verify.py', dump, image, app_stock, app_new]),
-    ('write procedure with a stop at every flash operation', ['flashsim.py', dump, image]),
+    ('write procedure with a stop at every flash operation', ['flashsim.py', dump, image] + [os.path.abspath(a) for a in sys.argv[3:4]]),
 ]
 for n, (what, cmd) in enumerate(steps, 1):
     r = subprocess.run([sys.executable, os.path.join(here, cmd[0])] + cmd[1:], cwd=here, capture_output=True, text=True)
@@ -31,4 +31,4 @@ for n, (what, cmd) in enumerate(steps, 1):
         print(r.stdout[-3000:], r.stderr[-3000:])
         sys.exit(1)
 img = open(image, 'rb').read()
-print('code area sha256 (PATCHED_CODE_SHA in jl_flash_patch.py):', hashlib.sha256(img[:0x77000]).hexdigest())
+print('code area sha256 (add to PATCHED_CODE_SHAS in jl_flash_patch.py):', hashlib.sha256(img[:0x77000]).hexdigest())

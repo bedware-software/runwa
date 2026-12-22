@@ -1,16 +1,24 @@
 import type { SerialPort } from 'serialport'
 import {
+  FREE3_BUTTONS,
+  FREE3_GESTURES,
   FREE3_USB_PRODUCT_ID,
   FREE3_USB_VENDOR_ID,
+  emptyFree3Layout,
   free3Frames,
+  free3ObjectEnd,
   free3Query,
+  free3SlotQuery,
+  free3StoredCombo,
   type Free3Question,
-  type Free3Setting
+  type Free3Setting,
+  type Free3Stored
 } from '@shared/free3-remote'
 
 /**
  * The USB serial port (CDC) of a Free3 remote: finds it by the remote's USB
- * ids, asks what it says about itself, sends settings.
+ * ids, asks what it says about itself, reads the layout it stores (firmware
+ * patch v2), sends settings.
  *
  * The port is opened for one operation and closed again, so the remote is
  * never held: other tools can use it between operations. Nothing here
@@ -41,6 +49,8 @@ export interface Free3Device extends Free3Port {
   battery?: number
   /** Bluetooth address as the remote prints it, e.g. `AA-BB-CC-DD-EE-FF`. */
   address?: string
+  /** The layout it stores; only firmware patch v2 can report it. */
+  stored?: Free3Stored
 }
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
@@ -142,6 +152,43 @@ class Link {
   }
 
   /**
+   * Send a query whose answer is a whole JSON object of any length (the
+   * stored setting of a slot); its text, or null when none comes in time.
+   */
+  async askObject(query: string): Promise<string | null> {
+    this.received = ''
+    await this.write(query)
+    const deadline = Date.now() + ANSWER_MS
+    while (Date.now() < deadline) {
+      const end = free3ObjectEnd(this.received)
+      if (end >= 0) return this.received.slice(0, end)
+      await sleep(20)
+    }
+    return null
+  }
+
+  /**
+   * The layout the remote stores, slot by slot; null when its firmware
+   * cannot report it (patch v1 and stock do not answer the slot query).
+   */
+  async readStored(): Promise<Free3Stored | null> {
+    const stored: Free3Stored = emptyFree3Layout()
+    for (const button of FREE3_BUTTONS) {
+      for (const gesture of FREE3_GESTURES) {
+        const answer = await this.askObject(free3SlotQuery(button, gesture))
+        if (answer === null) {
+          // The first one decides whether the firmware knows the query at all.
+          if (button === 1 && gesture === FREE3_GESTURES[0]) return null
+          stored[button][gesture] = null
+        } else {
+          stored[button][gesture] = free3StoredCombo(answer, button, gesture)
+        }
+      }
+    }
+    return stored
+  }
+
+  /**
    * Make the freshly opened port usable; returns the firmware version.
    *
    * After a port is opened again, the first packet to the remote and its
@@ -220,6 +267,8 @@ export function free3Probe(): Promise<Free3Device | null> {
       if (battery !== null && /^\d{1,3}$/.test(battery)) device.battery = Number(battery)
       const address = await link.ask('mac')
       if (address) device.address = address
+      const stored = await link.readStored()
+      if (stored) device.stored = stored
       return device
     })
   )

@@ -58,6 +58,7 @@ class Emu:
             BASE + 0x1A7C6: lambda: self.s_epilogue('clean'), BASE + 0x1A802: lambda: self.s_epilogue(None),
             BASE + 0x1A9F8: self.s_stock_click_event, BASE + 0x1AA02: lambda: self.s_stock_event('stock_long'),
             BASE + 0x1AB9A: lambda: self.s_stock_event('stock_double'), BASE + 0x1B22E: lambda: self.s_epilogue(None),
+            0x2117F8C: self.s_strlen, BASE + 0x11EDE: self.s_cdc_write, BASE + 0x11EA4: self.s_ble_send,
             BASE + 0x7758: self.s_timeout, BASE + 0xEC4A: self.s_press_cb, BASE + 0x10D14: self.s_handler,
         }
 
@@ -125,6 +126,17 @@ class Emu:
     def s_strcmp(self):
         a, b = self.cstr(self.r[0]), self.cstr(self.r[1])
         self.ret(0 if a == b else 1)
+
+    def s_strlen(self):
+        self.ret(len(self.cstr(self.r[0])))
+
+    def s_cdc_write(self):
+        self.note('usb', bytes(self.rb(self.r[0] + k) for k in range(self.r[1])))
+        self.ret(0)
+
+    def s_ble_send(self):
+        self.note('ble', bytes(self.rb(self.r[0] + k) for k in range(self.r[1])), self.r[2])
+        self.ret(0)
 
     def s_vmread(self):
         vid, p, n = self.r[0], self.r[1], self.r[2]
@@ -567,6 +579,69 @@ def main():
     e.r = [0x51000000 + k for k in range(16)]
     e.rets = RET; go2(); e.run()
     res.append(expect('rx_first: offset 0, buffer cleared', [(0, e.r16(G + 102), sum(e.ram[BUF - e.rambase:BUF - e.rambase + 1024]))], [(0, 0, 0, 0)]))
+
+    # get: t = "k<button><kind>" answers with the stored setting (the "model" answer's strcmp is replaced)
+    model = A1 + 367
+
+    def get(e, t, ble):
+        assert e.cstr(model) == b'model'
+        tp = e.alloc(len(t) + 1)
+        for k, c in enumerate(t + b'\0'):
+            e.wb(tp + k, c)
+        e.log = []
+        saved = [0x51000000 + k for k in range(16)]
+        if ble:
+            saved[8], saved[9] = 0x77, 1
+        else:
+            saved[9] = 0
+        sp0 = e.sp
+        e.r = list(saved)
+        e.rets = RET
+        e.r[0], e.r[1], e.r[2], e.r[3] = tp, model, POISON, POISON
+        e.pc = BASE + patch_labels['get_slot']
+        e.run()
+        assert e.sp == sp0, 'stack'
+        assert e.r[4:16] == saved[4:16], 'callee-saved registers'
+        sent = [x[1:] for x in e.log if x[1] in ('usb', 'ble')]
+        reads = [x[2] for x in e.log if x[1] == 'vmread']
+        return e.r[0], sent, reads
+
+    for pos in (4, 5, 6):
+        for b in (1, 2, 3):
+            for kind, ev in ((0, 'double'), (1, 'long'), (2, 'click')):
+                for ble in (False, True):
+                    e = fresh(img, [(ev, b)], pos)
+                    rec = e.vm[IDS[(ev, b)][pos - 4]]
+                    r, sent, reads = get(e, f'k{b}{kind}'.encode(), ble)
+                    want = [('ble', rec, 0x77)] if ble else [('usb', rec)]
+                    res.append(expect(f'get k{b}{kind}: position {pos}, {ev} {b} over {"Bluetooth" if ble else "USB"}',
+                                      [(0, r != 0, reads, sent)], [(True, [IDS[(ev, b)][pos - 4]], want, 0, 0)]))
+    e = fresh(img, [])
+    r, sent, _ = get(e, b'k10', False)
+    res.append(expect('get of an empty slot -> {}', [(0, r != 0, sent)], [(True, [('usb', b'{}')], 0, 0)]))
+    e = fresh(img, [])
+    del e.vm[IDS[('click', 2)][1]]
+    r, sent, _ = get(e, b'k22', True)
+    res.append(expect('get of an empty click slot -> {}', [(0, r != 0, sent)], [(True, [('ble', b'{}', 0x77)], 0, 0)]))
+    e = fresh(img, [])
+    off = b' ' + setting('long', 2)
+    e.vm[IDS[('long', 2)][1]] = off
+    r, sent, _ = get(e, b'k21', True)
+    res.append(expect('get of a switched-off gesture: the record with its leading space', [(0, sent)], [([('ble', off, 0x77)], 0, 0)]))
+    e = fresh(img, [])
+    big = (b'{"o":"set","s":"P","k":3,"m":"keyboard","e":"long","v":['
+           + b','.join([b'{"t":"down","k":"F13","c":124}'] * 30) + b'],"r":1}')
+    e.vm[IDS[('long', 3)][1]] = big
+    r, sent, _ = get(e, b'k31', False)
+    res.append(expect(f'get of a long setting ({len(big)} bytes) comes back whole', [(0, sent)], [([('usb', big)], 0, 0)]))
+    e = fresh(img, [])
+    r, sent, reads = get(e, b'model', False)
+    res.append(expect('get model: strcmp result 0, the stock answer follows', [(0, r, sent, reads)], [(0, [], [], 0, 0)]))
+    for t in (b'battery', b'firmware', b'k', b'k1', b'k13', b'k40', b'k01', b'k1/', b'k111', b'K11', b'x11', b''):
+        e = fresh(img, [])
+        r, sent, reads = get(e, t, True)
+        res.append(expect(f'get {t.decode()!r}: no answer, no read, the stock answer skipped',
+                          [(0, r != 0, sent, reads)], [(True, [], [], 0, 0)]))
 
     print(f'\n{sum(res)} of {len(res)} checks passed, {sum(1 for r in res if not r)} failed')
     return 0 if all(res) else 1

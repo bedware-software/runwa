@@ -7,7 +7,9 @@ boot log lines and now read as empty):
   3. USB/BLE config: a new multi-packet message always starts at offset 0; the stored click-length table is reloaded
      before a command is handled; lengths of double / long settings go to one spare table entry instead of
      overwriting the file-system state that follows the table (stock bug);
-  4. F13..F24 can be sent (key table + keyboard usage limit of the first report map).
+  4. F13..F24 can be sent (key table + keyboard usage limit of the first report map);
+  5. (v2) {"o":"get","t":"k<button 1..3><0 double / 1 long / 2 click>"} answers with that stored setting as it is,
+     or "{}" when the slot is empty, over USB or Bluetooth, the way the stock get answers go.
 usage: patch.py <stock app.bin> <out app.bin> [listing.txt]
 """
 import sys
@@ -70,6 +72,7 @@ ls_yes:
     {{pc, r6-r4}} = [sp++]
 idtab:
     .half 452, 494, 473, 487, 501, 515    ; double 1, 2, 3; long 1, 2, 3
+    .half 410, 424, 438                   ; click 1, 2, 3 (only get_slot asks for them)
 
 ; ===== run_loaded(r0 = button): the buffer holds a setting; run it through the stock click code.
 ; Same frame and registers as the stock click handler 0x19c4e, entered after its "e == click" test.
@@ -312,6 +315,48 @@ pre_handler:
     r0 = r4
     {{rets, r4}} = [sp++]
     goto @0x10d14
+
+; ===== replaces "call strcmp" in the "model" answer of get (0x12224), r0 = text of "t", r1 = "model";
+; r9 = 0 USB / 1 Bluetooth, r8 = the Bluetooth connection. t = "k<button 1..3><0 double / 1 long / 2 click>":
+; the stored setting of that slot (slider position as now) goes back as it is, "{{}}" when there is none.
+; Returns 0 for "model" (stock answer follows), anything else skips it.
+get_slot:
+    [--sp] = {{rets, r4}}
+    r4 = r0
+    call @A:0x2117f84                 ; t == "model"?
+    if (r0 == 0) goto @gs_ret
+    r0 = b[r4+0] (u)
+    if (r0 != 107) goto @gs_no        ; not "k..." (r0 may be 0 here: t = "")
+    r0 = b[r4+3] (u)
+    if (r0 != 0) goto @gs_no          ; longer than three characters
+    r1 = b[r4+2] (u)
+    r1 += -48
+    if (r1 > 2) goto @gs_no
+    r0 = b[r4+1] (u)
+    r0 += -49
+    if (r0 > 2) goto @gs_no
+    r0 += 1
+    call @load_slot                   ; the buffer: the record, or zeros
+    r4 = {BUF}
+    r0 = r4
+    call @A:0x2117f8c                 ; strlen
+    r1 = r0
+    if (r0 != 0) goto @gs_send
+    r0 = 32123
+    h[r4+0] = r0                      ; "{{}}"
+    r1 = 2
+gs_send:
+    r0 = r4
+    if (r9 != 0) goto @gs_ble
+    call @0x11ede                     ; USB: cdc write (data, length)
+    goto @gs_no
+gs_ble:
+    r2 = r8
+    call @0x11ea4                     ; Bluetooth: notify (data, length, connection)
+gs_no:
+    r0 = 1
+gs_ret:
+    {{pc, r4}} = [sp++]
 """
 
 
@@ -379,6 +424,8 @@ def build(stock):
     # 4. command handler call sites
     for site, old in ((0x12406, 'bfea85f4'), (0x12470, 'bfea50f4'), (0x1CC88, 'bfea44a0'), (0x1CE30, 'bfea709f')):
         put(site, one('call @pre_handler', site, labels), bytes.fromhex(old), 'command handler: reload click-length table first')
+    # 4b. get: t = "k<button><kind>" answers with a stored setting (call strcmp in the "model" answer)
+    put(0x12242, one('call @get_slot', 0x12242, labels), bytes.fromhex('98ea0f2e'), 'get: answer "k<button><kind>" with the stored setting')
     # 5. lengths of double / long settings: table entry 13 instead of entries 9..26 (14..26 lie outside the table)
     sc = bytes([SCRATCH]) * 3
     for off, old, what in ((459, '0f090c', 'double 1'), (466, '100a0d', 'double 2'), (480, '110b0e', 'double 3'),
@@ -408,7 +455,7 @@ if __name__ == '__main__':
     if len(sys.argv) > 3:
         open(sys.argv[3], 'w', encoding='utf-8').write('\n'.join(lines) + '\n')
     print(f'code {REGION[0]:#x}..{end:#x} ({end - REGION[0]} bytes, {REGION[1] - end} free)')
-    for name in ('load_slot', 'run_loaded', 'l_long', 'l_double', 'l_click', 'poll', 'rx_first', 'pre_handler'):
+    for name in ('load_slot', 'run_loaded', 'l_long', 'l_double', 'l_click', 'poll', 'rx_first', 'pre_handler', 'get_slot'):
         print(f'  {name:12} {labels[name]:#x}')
     changed = sum(1 for x, y in zip(stock, img) if x != y)
     print(f'{len(notes)} patches, {changed} bytes differ')

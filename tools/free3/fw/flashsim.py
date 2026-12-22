@@ -7,7 +7,8 @@ For every possible stop point the test checks what the boot loader would start:
   else bank 2 (stock, intact).
 Then the procedure is run again from that state and must finish, and the way back to stock must work too.
 
-usage: flashsim.py <stock dump.bin> <patched image.bin>
+usage: flashsim.py <stock dump.bin> <patched image.bin> [<older patched image.bin>]
+With an older patched image (the one in the remote now) the write from it to the new one is tested the same way.
 """
 import sys
 import jl_flash_patch as fp
@@ -15,6 +16,7 @@ from fwdecode import chipkey
 
 stock = open(sys.argv[1], 'rb').read()
 patched = open(sys.argv[2], 'rb').read()
+older = open(sys.argv[3], 'rb').read() if len(sys.argv) > 3 else None
 CK = chipkey(stock)
 SEC = 0x1000
 
@@ -78,7 +80,11 @@ def quiet(*a):
 
 
 total = bad = 0
-for start_name, start, to in (('stock', stock, 'patched'), ('patched', patched, 'stock')):
+runs = [('stock', stock, 'patched'), ('patched', patched, 'stock')]
+if older:
+    assert fp.check_images(stock, older) == fp.check_images(stock, patched), 'the older image changes other sectors'
+    runs.append(('older patched', older[:0x77000] + stock[0x77000:], 'patched'))
+for start_name, start, to in runs:
     want = patched if to == 'patched' else stock
     # fault-free run
     nor = Nor(start)
