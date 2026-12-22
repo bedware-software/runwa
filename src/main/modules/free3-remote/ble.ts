@@ -20,10 +20,12 @@ import {
  * its settings service while the system holds a connection to it; with
  * firmware patch v2 the stored layout is read the same way.
  *
- * Windows only so far: the exchange itself is `bleGattExchange` of the
- * native addon (native/src/ble_win.rs). Elsewhere the remote counts as out
- * of reach and the cable is the way. Nothing here pairs the remote or wakes
- * it: it has to be paired in the system's Bluetooth settings and awake.
+ * Windows and macOS: the exchange itself is `bleGattExchange` of the
+ * native addon (native/src/ble_win.rs, native/src/ble_mac.rs). Elsewhere the
+ * remote counts as out of reach and the cable is the way. Nothing here pairs
+ * the remote or wakes it: it has to be paired in the system's Bluetooth
+ * settings and awake. On macOS the first exchange asks for Bluetooth access
+ * (NSBluetoothAlwaysUsageDescription in electron-builder.yml).
  */
 
 /** The name the remote is paired under starts with this (`Free3-P`). */
@@ -82,7 +84,7 @@ let exchange: Exchange | null | undefined
 function loadExchange(): Exchange | null {
   if (exchange !== undefined) return exchange
   exchange = null
-  if (process.platform !== 'win32') return exchange
+  if (process.platform !== 'win32' && process.platform !== 'darwin') return exchange
   const nativePath = app.isPackaged
     ? path.join(process.resourcesPath, 'native')
     : path.join(app.getAppPath(), 'native')

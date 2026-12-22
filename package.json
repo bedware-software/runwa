@@ -1,6 +1,6 @@
 {
   "name": "Runwa",
-  "version": "0.1.238",
+  "version": "0.1.242",
   "description": "A cross-platform command palette launcher",
   "main": "./out/main/index.js",
   "author": "dmitr",
@@ -70,6 +70,7 @@
     "esbuild": true,
     "uiohook-napi": false,
     "@serialport/bindings-cpp": false,
-    "electron-winstaller": false
+    "electron-winstaller": false,
+    "fsevents": false
   }
 }

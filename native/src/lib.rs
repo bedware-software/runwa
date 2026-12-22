@@ -21,6 +21,9 @@ mod ble_win;
 mod ble;
 
 #[cfg(target_os = "macos")]
+mod ble_mac;
+
+#[cfg(target_os = "macos")]
 mod macos;
 
 mod remap;
@@ -735,7 +738,8 @@ pub struct BleGattStep {
 
 #[napi(object)]
 pub struct BleGattRequest {
-    /// The device is the paired one whose name starts with this.
+    /// The device is the paired one whose name starts with this (on macOS,
+    /// the connected one: the system lists connected devices, not paired ones).
     pub name_prefix: String,
     /// 16-bit ids: the service, the characteristic to write to and the one
     /// the device notifies on.
@@ -756,7 +760,7 @@ pub struct BleGattReply {
 #[napi(object)]
 pub struct BleGattResult {
     /// `ok` when every packet went out. Otherwise why not: `unsupported`
-    /// (not Windows), `not_paired`, `not_connected` (asleep, out of range or
+    /// (neither Windows nor macOS), `not_paired`, `not_connected` (asleep, out of range or
     /// connected to another computer), `no_service`, `too_long` (a packet is
     /// longer than `max_write`; nothing was sent), `dropped` (the connection
     /// went away in the middle; the packets before it were sent),
@@ -784,7 +788,11 @@ impl napi::Task for BleGattTask {
         {
             Ok(ble_win::run(&self.request))
         }
-        #[cfg(not(target_os = "windows"))]
+        #[cfg(target_os = "macos")]
+        {
+            Ok(ble_mac::run(&self.request))
+        }
+        #[cfg(not(any(target_os = "windows", target_os = "macos")))]
         {
             let _ = &self.request;
             Ok(ble::Outcome::stopped("unsupported", None))
@@ -808,8 +816,8 @@ impl napi::Task for BleGattTask {
 
 /// One exchange with a paired Bluetooth LE device over a GATT service: the
 /// packets are written to one characteristic in order, and what the device
-/// notifies on the other comes back. Windows only; elsewhere the status is
-/// `unsupported`. The device is used only while the system holds a
+/// notifies on the other comes back. Windows and macOS; elsewhere the
+/// status is `unsupported`. The device is used only while the system holds a
 /// connection to it - nothing scans, pairs or waits. Runs on a worker
 /// thread: an exchange lasts as long as its pauses.
 #[napi]
