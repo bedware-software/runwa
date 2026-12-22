@@ -1,5 +1,6 @@
 import { app, session } from 'electron'
 import path from 'path'
+import { readFileSync } from 'fs'
 import { settingsStore } from './settings-store'
 import { moduleRegistry } from './modules/registry'
 import { registerModules } from './modules'
@@ -25,7 +26,8 @@ import { initLogging } from './logging'
 import { forceKillSelf, logProcessSnapshot } from './process-utils'
 import {
   reconcileStartupOnLaunch,
-  applyStartupChange
+  applyStartupChange,
+  relaunchElevatedIfNeeded
 } from './startup-integration'
 import {
   requestScreenRecordingPermission,
@@ -50,6 +52,16 @@ if (!app.isPackaged) {
 // written into the void. Must come after `app.setName` — the logs directory
 // is derived from the app name.
 initLogging()
+
+// "Run as administrator" on, but this launch has no full token (Start menu,
+// Explorer): start the elevated `Runwa-Startup` task — no UAC prompt — and
+// leave before anything comes up. Before the single-instance lock on
+// purpose: when a runwa is already running elevated, it's the elevated task
+// instance that hands over to it, and UIPI would drop our handoff from
+// below. See startup-integration.ts.
+if (relaunchElevatedIfNeeded(readRunAsAdminEarly())) {
+  process.exit(0)
+}
 
 // Single-instance lock — a second `runwa` launch just shows the palette.
 const gotLock = app.requestSingleInstanceLock()
@@ -262,12 +274,11 @@ app.whenReady().then(async () => {
   initAutoUpdater()
 
   // 10a. Apply the "Start at login" / "Run as administrator" toggles
-  //      from settings to the OS. On launch we only reconcile the
-  //      HKCU-scoped bits (Run key + RUNASADMIN flag) — silent, no
-  //      prompt. On a settings change we additionally reconcile the
-  //      elevated logon scheduled task used by the both-on combination,
-  //      which may raise a single UAC prompt the moment the user flips a
-  //      toggle. See startup-integration.ts for why this is a matrix.
+  //      from settings to the OS. On launch: the HKCU-scoped bits (Run
+  //      key, removing the old RUNASADMIN flag) — silent — and, only when
+  //      already elevated, the `Runwa-Startup` task. On a settings change
+  //      the task as well, which may raise a single UAC prompt the moment
+  //      the user flips a toggle. See startup-integration.ts.
   const current = settingsStore.get()
   reconcileStartupOnLaunch({
     startAtLogin: current.startAtLogin,
@@ -368,6 +379,22 @@ app.on('will-quit', () => {
   forceKillSelf()
   process.exit(0)
 })
+
+/**
+ * The `runAsAdmin` setting, read straight from electron-store's file: the
+ * store itself is initialised only after `app.whenReady()`, too late for
+ * the elevation handoff. Any read problem counts as off.
+ */
+function readRunAsAdminEarly(): boolean {
+  if (process.platform !== 'win32' || !app.isPackaged) return false
+  try {
+    const file = path.join(app.getPath('userData'), 'runwa-settings.json')
+    const parsed = JSON.parse(readFileSync(file, 'utf8')) as { runAsAdmin?: unknown }
+    return parsed.runAsAdmin === true
+  } catch {
+    return false
+  }
+}
 
 function isKeyboardRemapEnabled(): boolean {
   const s = settingsStore.get()

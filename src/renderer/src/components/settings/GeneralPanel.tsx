@@ -158,10 +158,11 @@ export function GeneralPanel() {
 /**
  * OS-integration toggles — "Start at login" and Windows-only "Run as
  * administrator". The main-process `startup-integration` module maps the
- * two toggles onto three OS mechanisms (HKCU Run key, RUNASADMIN
- * AppCompat flag, and — for the both-on case — an elevated logon
- * scheduled task), because on Windows a plain Run-key autostart can't
- * launch an elevated process.
+ * two toggles onto the OS mechanisms (HKCU Run key, and — whenever "Run
+ * as administrator" is on — an elevated scheduled task that every launch
+ * goes through, with a logon trigger for "Start at login"), because on
+ * Windows only a scheduled task starts an elevated process without a UAC
+ * prompt.
  *
  * Disabled in dev (`app.isPackaged === false`) because writing the
  * real registry / LoginItem / task entries would point at
@@ -212,7 +213,7 @@ function StartupSection() {
         {isWindows && (
           <ToggleRow
             title="Run as administrator"
-            description="Run runwa elevated. Needed for global hotkeys / keyboard remap to work inside other elevated apps (Task Manager, elevated terminals). Manual launches show a UAC prompt; combined with “Start at login” it registers a scheduled task so it starts elevated at login with no prompt (flipping the toggle asks for admin once)."
+            description="Run runwa elevated. Needed for global hotkeys / keyboard remap to work inside other elevated apps (Task Manager, elevated terminals). Registers a scheduled task that starts runwa elevated with no UAC prompt — at login too, with “Start at login” (flipping the toggle asks for admin once)."
             checked={runAsAdmin}
             disabled={devMode}
             disabledHint={devMode ? devHint : undefined}
