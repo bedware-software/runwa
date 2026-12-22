@@ -23,6 +23,7 @@ import {
   warmIconCache
 } from '../../icon-cache'
 import { fuzzyScore } from '../../fuzzy-match'
+import { focusListedWindow } from './pure/focus-listed-window'
 import { isWindowIgnored, windowIgnoreStore } from './ignore-store'
 import { fullscreenBypassStore } from '../keyboard-remap/fullscreen-bypass-store'
 
@@ -305,7 +306,13 @@ export function createWindowSwitcherModule(): PaletteModule {
         // along to the new desktop and only then disappears. App launches
         // already behave this way — `open` returns before the app comes up.
         paletteWindow.hide()
-        const focus = focusWindowAsync(nativeId)
+        // Runwa's own window is the exception: Electron focuses it, on the
+        // main thread (see `focusListedWindow`).
+        const focus = focusListedWindow(nativeId, {
+          ownPid,
+          getOwnWindow: () => settingsWindow.getBrowserWindow(),
+          focusNative: focusWindowAsync
+        })
         recordSwitcherFocus(nativeId, focus)
         focus
           .then((ok) => {
