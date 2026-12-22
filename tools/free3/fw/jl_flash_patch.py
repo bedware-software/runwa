@@ -24,7 +24,7 @@ STOCK_CODE_SHA = '6f9fc8d84123ac96766d9c8292c7e747d827fe747b051e4a3d3bf0758f7edd
 PATCHED_CODE_SHAS = {
     'd94ae3936f0ea44c91647f2b983c9f3a82665d0bd3eff67836b7bef51b35afb6': 'v1 (long / double, F13-F24; written 2026-12-04)',
     '3657ec3c92f33e4db422c25505054c85a248ec142a3cfcc6a6a894feb0ce559e': 'v2 (v1 + get "k<button><kind>": the stored setting; written 2026-12-22)',
-    'c65ea3d3e519184321472a4744191893abba05790ae59e6c5e4e4c10db916a7e': 'v3 (v2 + the get answers from USB power too)',
+    'c65ea3d3e519184321472a4744191893abba05790ae59e6c5e4e4c10db916a7e': 'v3 (v2 + the get answers from USB power too; written 2026-12-22)',
 }
 CODE_END = 0x77000                                        # settings start here; never compared, never written
 BANK1 = (0x1000, 0x3C000)
