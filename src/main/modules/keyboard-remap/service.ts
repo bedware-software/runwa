@@ -24,8 +24,6 @@ import { closeFocusedWindow } from './pure/close-focused-window'
 import { paletteWindow } from '../../palette-window'
 import { watchSecureInput } from './secure-input'
 import {
-  focusWindowAsync,
-  getForegroundWindow,
   isAccessibilityTrusted,
   requestAccessibilityPermission
 } from '../window-switcher/native'
@@ -43,41 +41,12 @@ const HINT_MESSAGE_MAX_CHARS = 140
 export const WORKSPACE_BACK_AND_FORTH_KEY = 'workspaceBackAndForth'
 export const WORKSPACE_BACK_AND_FORTH_DEFAULT = false
 
-/**
- * macOS: after Space+Q closed Runwa's last window, focus the topmost window
- * of another app on this desktop — the one the user came from. Without it
- * macOS names that app in the menu bar but leaves none of its windows in
- * focus. Windows hands the foreground on by itself.
- */
-function refocusAfterOwnClose(): void {
-  if (process.platform !== 'darwin') return
-  const ownLeft = BrowserWindow.getAllWindows().some(
-    (w) => !w.isDestroyed() && w.isVisible() && w.isFocusable()
-  )
-  if (ownLeft) return
-  try {
-    // Skips Runwa's own windows, so it never reaches AX for our process.
-    const id = getForegroundWindow()
-    if (!id) {
-      console.log('[keyboard-remap] close_window: no window to hand focus back to')
-      return
-    }
-    focusWindowAsync(id).then(
-      (ok) => console.log(`[keyboard-remap] close_window: focus back to ${id}: ${ok}`),
-      (err) => console.warn('[keyboard-remap] close_window: focus back failed', err)
-    )
-  } catch (err) {
-    console.warn('[keyboard-remap] close_window: focus back failed', err)
-  }
-}
-
 /** A `close_window` rule fired (Space+Q). See `closeFocusedWindow`. */
 function onCloseWindowRule(): void {
   closeFocusedWindow({
     paletteOpen: () => paletteWindow.getBrowserWindow()?.isVisible() === true,
     hidePalette: () => paletteWindow.hide(true),
     focusedOwnWindow: () => BrowserWindow.getFocusedWindow(),
-    refocusAfterOwnClose,
     closeForeign: closeForegroundWindowAsync
   }).then(
     (line) => console.log(`[keyboard-remap] close_window: ${line}`),

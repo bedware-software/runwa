@@ -2,6 +2,7 @@ import { app, BrowserWindow, nativeTheme, screen } from 'electron'
 import path from 'path'
 import { settingsStore } from './settings-store'
 import { removeWindowBorder } from './modules/window-switcher/native'
+import { handFocusBack } from './focus-back'
 import {
   DEFAULT_SETTINGS,
   type LightBackground,
@@ -153,8 +154,13 @@ class SettingsWindow {
     win.on('maximize', remember)
     win.on('unmaximize', remember)
     win.once('show', remember)
+    // Read on focus changes: by 'closed' the window can no longer say.
+    let hadFocus = false
+    win.on('focus', () => (hadFocus = true))
+    win.on('blur', () => (hadFocus = false))
     win.on('closed', () => {
       if (last) settingsStore.patch({ settingsWindowBounds: last })
+      handFocusBack(hadFocus, 'settings-window')
     })
 
     // Keep the overlay colors in sync when the user switches themes while the

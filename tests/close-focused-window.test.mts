@@ -7,21 +7,14 @@ import {
 
 function setup(state: {
   paletteOpen?: boolean
-  own?: { destroyed?: boolean; visible?: boolean; refuses?: boolean } | null
+  own?: { destroyed?: boolean; visible?: boolean } | null
 }): { calls: string[]; run: () => Promise<string> } {
   const calls: string[] = []
-  let onClosed: (() => void) | undefined
   const own: ClosableWindow | null = state.own
     ? {
         isDestroyed: () => state.own?.destroyed === true,
         isVisible: () => state.own?.visible !== false,
-        close: () => {
-          calls.push('close-own')
-          if (!state.own?.refuses) onClosed?.()
-        },
-        once: (_event, listener) => {
-          onClosed = listener
-        }
+        close: () => void calls.push('close-own')
       }
     : null
   return {
@@ -31,7 +24,6 @@ function setup(state: {
         paletteOpen: () => state.paletteOpen === true,
         hidePalette: () => void calls.push('hide-palette'),
         focusedOwnWindow: () => own,
-        refocusAfterOwnClose: () => void calls.push('refocus'),
         closeForeign: async () => {
           calls.push('close-foreign')
           return 'closed 1:2'
@@ -40,14 +32,8 @@ function setup(state: {
   }
 }
 
-test("Runwa's settings window in focus: it closes, the window under it does not, focus goes back", async () => {
+test("Runwa's settings window in focus: it closes, the window under it does not", async () => {
   const { calls, run } = setup({ own: {} })
-  await run()
-  assert.deepEqual(calls, ['close-own', 'refocus'])
-})
-
-test('an own window that refuses to close keeps the focus', async () => {
-  const { calls, run } = setup({ own: { refuses: true } })
   await run()
   assert.deepEqual(calls, ['close-own'])
 })
