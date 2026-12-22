@@ -520,12 +520,12 @@ export interface Settings {
    * global hotkeys / keyboard remap / window-switcher APIs to work in
    * apps that themselves run elevated (UAC-split session rules).
    *
-   * Manual launches are elevated via the `RUNASADMIN` AppCompat flag in
-   * `HKCU\...\AppCompatFlags\Layers` (one UAC prompt per launch). When
-   * combined with `startAtLogin`, the plain Run-key autostart can't
-   * launch an elevated process — Windows drops it — so startup is handled
-   * by a "highest privileges" logon scheduled task instead, which starts
-   * runwa elevated with no prompt. See `startup-integration.ts`.
+   * Every launch goes through the `Runwa-Startup` scheduled task with
+   * "highest privileges", so it comes up elevated with no UAC prompt: a
+   * manual launch without the full token starts the task and exits. The
+   * task's logon trigger is there while `startAtLogin` is on too (the
+   * plain Run-key autostart can't launch an elevated process). No task
+   * yet → one UAC prompt, the old way. See `startup-integration.ts`.
    */
   runAsAdmin: boolean
   /** User-resized dimensions of the palette window. Absent = use hard-coded default. */

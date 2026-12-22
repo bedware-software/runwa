@@ -3,6 +3,7 @@ import { spawn } from 'child_process'
 import fs from 'fs'
 import path from 'path'
 import { invalidateAppCache, type AppEntry } from './enumerator'
+import { expandWindowsEnv } from './expand-env'
 import {
   isRunwaElevated,
   launchAsShellUser,
@@ -178,14 +179,18 @@ function resolveExecutable(
 
   try {
     const link = shell.readShortcutLink(filePath)
-    const target = link.target ?? ''
+    // Shortcuts store paths unexpanded (`%HOMEDRIVE%%HOMEPATH%`); Explorer
+    // expands them, CreateProcessWithTokenW doesn't.
+    const target = expandWindowsEnv(link.target ?? '')
     if (!target.toLowerCase().endsWith('.exe')) return null
+    const cwd = expandWindowsEnv(link.cwd ?? '')
     return {
       exe: target,
       args: link.args,
       // Shortcuts often leave "Start in" empty; the target's own folder is
-      // what Explorer falls back to, and some apps depend on it.
-      cwd: link.cwd || path.dirname(target)
+      // what Explorer falls back to, and some apps depend on it. A folder
+      // that is gone would fail the whole launch, so it gets the same.
+      cwd: cwd && fs.existsSync(cwd) ? cwd : path.dirname(target)
     }
   } catch {
     // Advertised MSI shortcuts and other exotic .lnk flavors that
