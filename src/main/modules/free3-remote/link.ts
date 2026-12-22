@@ -154,15 +154,31 @@ class Link {
   /**
    * Send a query whose answer is a whole JSON object of any length (the
    * stored setting of a slot); its text, or null when none comes in time.
+   *
+   * An answer whose length is a multiple of 64 bytes (a USB packet) stays in
+   * the remote until it sends the next one: it does not close such a transfer
+   * with an empty packet. So when nothing comes, ask for the firmware version
+   * as well: a stuck answer comes out in front of it.
    */
   async askObject(query: string): Promise<string | null> {
     this.received = ''
     await this.write(query)
-    const deadline = Date.now() + ANSWER_MS
-    while (Date.now() < deadline) {
-      const end = free3ObjectEnd(this.received)
-      if (end >= 0) return this.received.slice(0, end)
-      await sleep(20)
+    for (const nudged of [false, true]) {
+      if (nudged) await this.write(free3Query('firmware'))
+      const deadline = Date.now() + ANSWER_MS
+      while (Date.now() < deadline) {
+        const end = free3ObjectEnd(this.received)
+        if (end < 0) {
+          await sleep(20)
+          continue
+        }
+        const answer = this.received.slice(0, end)
+        if (!answer.includes('"getresult"')) return answer
+        // The version came first: there was no answer to the query. Without
+        // the extra question it is a late answer to an earlier one.
+        if (nudged) return null
+        this.received = this.received.slice(end)
+      }
     }
     return null
   }
