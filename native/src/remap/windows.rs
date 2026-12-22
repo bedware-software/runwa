@@ -970,7 +970,81 @@ const INJECT_TAG_LATCH: usize = 0x52554E4C; // "RUNL"
 /// ours, never reaches win32k.
 const INJECT_TAG_DECOY: usize = 0x52554E44; // "RUND"
 
+/// Set while an Alt+F4 press went to a console window as `WM_CLOSE`, so the
+/// matching release drops its F4-up and Alt-up too.
+static CONSOLE_ALT_F4: AtomicBool = AtomicBool::new(false);
+
+fn is_alt(m: &Modifier) -> bool {
+    matches!(m, Modifier::Alt | Modifier::LeftAlt | Modifier::RightAlt)
+}
+
+/// `to_hotkey: [alt, f4]` aimed at a classic console window, turned into
+/// `close_window`. The console host takes a synthetic Alt+F4 as console
+/// input and keeps the window open; only a real one closes it. Every
+/// console with administrator rights runs there, because Windows Terminal
+/// doesn't take elevated consoles, so Space+Q bound to Alt+F4 never closed
+/// an administrator PowerShell (#229). `WM_CLOSE` closes it like the ×.
+///
+/// Returns the events to send instead, or `None` to send them as they are.
+/// `is_console` is asked only for an Alt+F4 press, so other emits don't pay
+/// for a class lookup.
+fn redirect_console_alt_f4(
+    events: &[SyntheticEvent],
+    is_console: impl FnOnce() -> bool,
+    pending: &AtomicBool,
+) -> Option<Vec<SyntheticEvent>> {
+    let press = events.windows(2).position(|pair| {
+        matches!(pair, [SyntheticEvent::ModifierDown(m), SyntheticEvent::KeyDown(NamedKey::F4)] if is_alt(m))
+    });
+    if let Some(at) = press {
+        if !is_console() {
+            pending.store(false, Ordering::Relaxed);
+            return None;
+        }
+        pending.store(true, Ordering::Relaxed);
+        let mut out = events.to_vec();
+        out.splice(at..at + 2, [SyntheticEvent::CloseWindow]);
+        return Some(out);
+    }
+    if !pending.load(Ordering::Relaxed) {
+        return None;
+    }
+    let f4_up = events
+        .iter()
+        .position(|e| matches!(e, SyntheticEvent::KeyUp(NamedKey::F4)))?;
+    pending.store(false, Ordering::Relaxed);
+    let mut out = events.to_vec();
+    out.remove(f4_up);
+    if let Some(alt_up) = out
+        .iter()
+        .position(|e| matches!(e, SyntheticEvent::ModifierUp(m) if is_alt(m)))
+    {
+        out.remove(alt_up);
+    }
+    Some(out)
+}
+
+/// Is the foreground window a classic console host window (conhost)?
+fn foreground_is_console() -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::GetClassNameW;
+    let hwnd = unsafe { GetForegroundWindow() };
+    if hwnd.0.is_null() {
+        return false;
+    }
+    let mut buf = [0u16; 32];
+    let len = unsafe { GetClassNameW(hwnd, &mut buf) };
+    len > 0 && String::from_utf16_lossy(&buf[..len as usize]) == "ConsoleWindowClass"
+}
+
 fn inject(events: &[SyntheticEvent]) {
+    if let Some(events) = redirect_console_alt_f4(events, foreground_is_console, &CONSOLE_ALT_F4) {
+        inject_events(&events);
+    } else {
+        inject_events(events);
+    }
+}
+
+fn inject_events(events: &[SyntheticEvent]) {
     // Keyboard inputs get batched into a single SendInput call (atomic —
     // no other input can interleave). VD switches happen out-of-band and
     // flush the pending keyboard batch before running.
@@ -1625,6 +1699,96 @@ mod chain_watcher_tests {
         assert!(!watcher.hwnd.0.is_null(), "message-only window created");
         assert_ne!(watcher.power, 0, "resume notification registered");
         unsafe { watcher.remove() };
+    }
+}
+
+#[cfg(test)]
+mod console_alt_f4_tests {
+    use super::*;
+    use SyntheticEvent::*;
+
+    const PRESS: [SyntheticEvent; 2] = [ModifierDown(Modifier::Alt), KeyDown(NamedKey::F4)];
+    const RELEASE: [SyntheticEvent; 2] = [KeyUp(NamedKey::F4), ModifierUp(Modifier::Alt)];
+
+    #[test]
+    fn alt_f4_on_a_console_closes_it_and_swallows_the_release() {
+        let pending = AtomicBool::new(false);
+        assert_eq!(redirect_console_alt_f4(&PRESS, || true, &pending), Some(vec![CloseWindow]));
+        assert_eq!(redirect_console_alt_f4(&RELEASE, || true, &pending), Some(vec![]));
+        // The next Alt+F4 elsewhere is a plain keystroke again.
+        assert_eq!(redirect_console_alt_f4(&RELEASE, || true, &pending), None);
+    }
+
+    #[test]
+    fn alt_f4_on_other_windows_stays_a_keystroke() {
+        let pending = AtomicBool::new(false);
+        assert_eq!(redirect_console_alt_f4(&PRESS, || false, &pending), None);
+        assert_eq!(redirect_console_alt_f4(&RELEASE, || false, &pending), None);
+    }
+
+    #[test]
+    fn other_emits_never_look_up_the_window() {
+        let pending = AtomicBool::new(false);
+        let ctrl_tab = [ModifierDown(Modifier::Ctrl), KeyDown(NamedKey::Tab)];
+        let f4 = [KeyDown(NamedKey::F4)];
+        for events in [&ctrl_tab[..], &f4[..]] {
+            assert_eq!(
+                redirect_console_alt_f4(events, || panic!("looked up the window"), &pending),
+                None
+            );
+        }
+    }
+
+    #[test]
+    fn keys_around_the_combo_survive() {
+        let pending = AtomicBool::new(false);
+        let press = [ModifierDown(Modifier::Shift), ModifierDown(Modifier::LeftAlt), KeyDown(NamedKey::F4)];
+        assert_eq!(
+            redirect_console_alt_f4(&press, || true, &pending),
+            Some(vec![ModifierDown(Modifier::Shift), CloseWindow])
+        );
+        let release = [KeyUp(NamedKey::F4), ModifierUp(Modifier::LeftAlt), ModifierUp(Modifier::Shift)];
+        assert_eq!(
+            redirect_console_alt_f4(&release, || true, &pending),
+            Some(vec![ModifierUp(Modifier::Shift)])
+        );
+    }
+
+    /// The bug itself, against a real console host: an injected Alt+F4
+    /// leaves conhost open, the `WM_CLOSE` close_window posts closes it.
+    /// Run by hand — it opens its own console window and focuses it:
+    /// `cargo test --release console_alt_f4_live -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn console_alt_f4_live() {
+        use std::os::windows::process::CommandExt;
+        use std::process::Command;
+        use windows::core::w;
+        use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, IsWindow};
+        let mut child = Command::new("conhost.exe")
+            .args(["cmd.exe", "/k", "title RUNWA-CONSOLE-CLOSE-TEST"])
+            .creation_flags(0x10) // CREATE_NEW_CONSOLE: its own window
+            .spawn()
+            .expect("conhost starts");
+        let mut hwnd = HWND::default();
+        for _ in 0..50 {
+            if let Ok(h) = unsafe { FindWindowW(w!("ConsoleWindowClass"), w!("RUNWA-CONSOLE-CLOSE-TEST")) } {
+                hwnd = h;
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        assert!(!hwnd.0.is_null(), "test console window found");
+        unsafe { crate::windows_impl::force_foreground_hwnd(hwnd) };
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        assert_eq!(unsafe { GetForegroundWindow() }, hwnd, "test console is in front");
+        assert!(foreground_is_console());
+        inject(&PRESS);
+        inject(&RELEASE);
+        std::thread::sleep(std::time::Duration::from_millis(1500));
+        let open = unsafe { IsWindow(hwnd) }.as_bool();
+        let _ = child.kill();
+        assert!(!open, "console window closed");
     }
 }
 
