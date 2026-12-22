@@ -39,7 +39,11 @@ WAIT_TICKS = 100          # at most 1 s for the previous button's macro to finis
 SRC = f"""
 ; ===== load_slot(r0 = button 1..3, r1 = 0 double / 1 long) -> r0 = 1 when the slot holds a JSON setting
 load_slot:
-    [--sp] = {{rets, r6-r4}}
+    r2 = {S}
+    r2 = b[r2+3] (u)                  ; slider position: 4 = P, 5 = M, 6 = R
+load_at:                              ; the same for the position in r2
+    [--sp] = {{rets, r7-r4}}
+    r7 = r2
     r4 = r0
     r5 = r1
     r6 = {BUF}
@@ -53,9 +57,7 @@ load_slot:
     r0 += -1                          ; kind * 3 + button - 1
     r1 = &idtab
     r0 = h[r1+r0<<1] (u)              ; offset of the stock VM-id table for this slot
-    r1 = {S}
-    r1 = b[r1+3] (u)                  ; slider position: 4 = P, 5 = M, 6 = R
-    r0 += r1
+    r0 += r7
     r1 = {A1}
     r0 = b[r0+r1] (u)                 ; VM id, the same table the stock writer uses
     if (r0 == 0) goto @ls_no
@@ -66,10 +68,10 @@ load_slot:
     if (r0 == 123) goto @ls_yes
 ls_no:
     r0 = 0
-    {{pc, r6-r4}} = [sp++]
+    {{pc, r7-r4}} = [sp++]
 ls_yes:
     r0 = 1
-    {{pc, r6-r4}} = [sp++]
+    {{pc, r7-r4}} = [sp++]
 idtab:
     .half 452, 494, 473, 487, 501, 515    ; double 1, 2, 3; long 1, 2, 3
     .half 410, 424, 438                   ; click 1, 2, 3 (only get_slot asks for them)
@@ -336,7 +338,14 @@ get_slot:
     r0 += -49
     if (r0 > 2) goto @gs_no
     r0 += 1
-    call @load_slot                   ; the buffer: the record, or zeros
+    r2 = {S}
+    r2 = b[r2+3] (u)
+    r2 += -4
+    if (r2 <= 2) goto @gs_pos
+    r2 = 0                            ; (v3) no position yet (255: running from USB power): P, the one Runwa writes
+gs_pos:
+    r2 += 4
+    call @load_at                     ; the buffer: the record, or zeros
     r4 = {BUF}
     r0 = r4
     call @A:0x2117f8c                 ; strlen

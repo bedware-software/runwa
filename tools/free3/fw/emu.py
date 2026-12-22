@@ -616,6 +616,16 @@ def main():
                     want = [('ble', rec, 0x77)] if ble else [('usb', rec)]
                     res.append(expect(f'get k{b}{kind}: position {pos}, {ev} {b} over {"Bluetooth" if ble else "USB"}',
                                       [(0, r != 0, reads, sent)], [(True, [IDS[(ev, b)][pos - 4]], want, 0, 0)]))
+    for b in (1, 2, 3):                  # from USB power the position stays 255: the settings of P answer
+        for kind, ev in ((0, 'double'), (1, 'long'), (2, 'click')):
+            for unset in (255, 0, 3, 7):
+                e = fresh(img, [(ev, b)], 4)
+                e.vm[3], e.vm[0x72] = b'\x8f\x01\x02', b'secret'
+                e.wb(S + 3, unset)
+                rec = e.vm[IDS[(ev, b)][0]]
+                r, sent, reads = get(e, f'k{b}{kind}'.encode(), False)
+                res.append(expect(f'get k{b}{kind}: position not known ({unset}) -> the setting of P',
+                                  [(0, r != 0, reads, sent, e.rb(S + 3))], [(True, [IDS[(ev, b)][0]], [('usb', rec)], unset, 0, 0)]))
     e = fresh(img, [])
     r, sent, _ = get(e, b'k10', False)
     res.append(expect('get of an empty slot -> {}', [(0, r != 0, sent)], [(True, [('usb', b'{}')], 0, 0)]))
