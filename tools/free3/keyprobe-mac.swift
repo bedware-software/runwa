@@ -46,14 +46,11 @@ if IOHIDCheckAccess(kIOHIDRequestTypeListenEvent) != kIOHIDAccessTypeGranted {
     exit(2)
 }
 
+// The manager only lists devices; each remote is opened by itself below. Opening the manager would
+// open every HID device on the Mac, and some built-in ones (the internal keyboard's private parts)
+// refuse with kIOReturnNotPermitted even with Input Monitoring on.
 let manager = IOHIDManagerCreate(kCFAllocatorDefault, IOOptionBits(kIOHIDOptionsTypeNone))
 IOHIDManagerSetDeviceMatching(manager, nil)
-IOHIDManagerScheduleWithRunLoop(manager, CFRunLoopGetCurrent(), CFRunLoopMode.defaultMode.rawValue)
-let opened = IOHIDManagerOpen(manager, IOOptionBits(kIOHIDOptionsTypeNone))
-if opened != kIOReturnSuccess {
-    print("Cannot open HID devices (\(opened)). Allow Input Monitoring for this terminal and run again.")
-    exit(2)
-}
 
 let devices = (IOHIDManagerCopyDevices(manager) as? Set<IOHIDDevice>) ?? []
 let remotes = devices.filter {
@@ -73,6 +70,12 @@ for device in remotes {
     let vendor = IOHIDDeviceGetProperty(device, kIOHIDVendorIDKey as CFString) as? Int ?? 0
     let product = IOHIDDeviceGetProperty(device, kIOHIDProductIDKey as CFString) as? Int ?? 0
     print(String(format: "%@ over %@, %04X:%04X", name, transport, vendor, product))
+    let opened = IOHIDDeviceOpen(device, IOOptionBits(kIOHIDOptionsTypeNone))
+    if opened != kIOReturnSuccess {
+        print("Cannot open it (\(opened)). Check Input Monitoring for this terminal, quit it with Cmd+Q and run again.")
+        exit(2)
+    }
+    IOHIDDeviceScheduleWithRunLoop(device, CFRunLoopGetCurrent(), CFRunLoopMode.defaultMode.rawValue)
     let size = IOHIDDeviceGetProperty(device, kIOHIDMaxInputReportSizeKey as CFString) as? Int ?? 64
     let buffer = UnsafeMutablePointer<UInt8>.allocate(capacity: size)
     buffers.append(buffer)
