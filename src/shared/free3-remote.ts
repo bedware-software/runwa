@@ -98,12 +98,12 @@ export function serializeFree3Layout(layout: Free3Layout): string {
 
 // ---- Key combinations ------------------------------------------------------
 
-interface Free3Key {
+export interface Free3Key {
   /** Accelerator spelling shown to the user. */
   label: string
   /** Windows virtual-key code: what the firmware expects in a step's "c". */
   vk: number
-  /** Key name for a step's "k"; the firmware stores it and reads only "c". */
+  /** `KeyboardEvent.code` of the key; not sent, the firmware reads only "c". */
   name: string
 }
 
@@ -302,30 +302,50 @@ export function free3Query(question: Free3Question): string {
 
 /** How long the keys stay down, in ms. */
 const HOLD_MS = 30
+/** Pause after every other press and release, in ms. */
+const GAP_MS = 10
 
 /**
- * The `set` command that stores one key combination: press the keys in
- * order, wait, release them in reverse.
+ * The steps of one key combination: press the keys in order, hold, release
+ * them in reverse - with a `wait` after every press and every release but
+ * the last one, which ends the macro anyway.
+ *
+ * The firmware's parser (app 0x19374) puts element i of `v` into macro step
+ * i/2 and expects pairs "action, wait": two actions in a row land in the
+ * same step and the second overwrites the first, and a step without a wait
+ * ends the macro (executor 0x1972e). Without the waits Ctrl+D came out as a
+ * held bare d. A step carries only `c`: the firmware never reads the key
+ * name `k`, and without it five keys still fit one Bluetooth packet.
  */
+export function free3Steps(keys: readonly Free3Key[]): Array<Record<string, string | number>> {
+  const steps: Array<Record<string, string | number>> = []
+  keys.forEach((k, i) => {
+    steps.push({ t: 'down', c: k.vk })
+    steps.push({ t: 'wait', ms: i === keys.length - 1 ? HOLD_MS : GAP_MS })
+  })
+  for (const k of [...keys].reverse()) {
+    steps.push({ t: 'up', c: k.vk })
+    steps.push({ t: 'wait', ms: GAP_MS })
+  }
+  // The last release needs no pause: a step without one is sent, then ends
+  // the macro. Dropping it keeps five keys within 452 bytes.
+  steps.pop()
+  return steps
+}
+
+/** The `set` command that stores one key combination. */
 export function free3SetMessage(
   button: Free3Button,
   gesture: Free3Gesture,
   keys: readonly Free3Key[]
 ): string {
-  const steps: Array<Record<string, string | number>> = keys.map((k) => ({
-    t: 'down',
-    k: k.name,
-    c: k.vk
-  }))
-  steps.push({ t: 'wait', ms: HOLD_MS })
-  for (const k of [...keys].reverse()) steps.push({ t: 'up', k: k.name, c: k.vk })
   return JSON.stringify({
     o: 'set',
     s: FREE3_POSITION,
     k: button,
     m: 'keyboard',
     e: gesture,
-    v: steps,
+    v: free3Steps(keys),
     r: 1
   })
 }

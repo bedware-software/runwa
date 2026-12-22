@@ -135,10 +135,17 @@ def sync(p, tries=5):
 
 
 def combo(button, gesture, keys, switch, wait_ms):
+    # The firmware puts element i of "v" into macro step i/2 and wants pairs
+    # "action, wait": two actions in a row overwrite each other and a step
+    # without a wait ends the macro. So a wait follows every press and release
+    # (the last one ends the macro anyway). Same as Runwa's free3Steps.
     names = [k for k in keys.lower().split('+') if k]
-    steps = [{'t': 'down', 'k': KEYS[k][1], 'c': KEYS[k][0]} for k in names]
-    steps.append({'t': 'wait', 'ms': wait_ms})
-    steps += [{'t': 'up', 'k': KEYS[k][1], 'c': KEYS[k][0]} for k in reversed(names)]
+    steps = []
+    for i, k in enumerate(names):
+        steps += [{'t': 'down', 'c': KEYS[k][0]}, {'t': 'wait', 'ms': wait_ms if i == len(names) - 1 else 10}]
+    for k in reversed(names):
+        steps += [{'t': 'up', 'c': KEYS[k][0]}, {'t': 'wait', 'ms': 10}]
+    steps.pop()
     return {'o': 'set', 's': switch, 'k': int(button), 'm': 'keyboard', 'e': gesture, 'v': steps, 'r': 1}
 
 
