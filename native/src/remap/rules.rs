@@ -441,7 +441,8 @@ pub enum SyntheticEvent {
     /// `WM_CLOSE` to the foreground window (what Alt+F4 and the title-bar ×
     /// both produce); macOS presses the focused window's Accessibility
     /// close button, because it has no keystroke that means this
-    /// everywhere (Cmd+Q quits the app, Cmd+W closes a tab).
+    /// everywhere (Cmd+Q quits the app, Cmd+W closes a tab). Runwa's own
+    /// windows are closed by JS on the main thread; see `close_window`.
     CloseWindow,
     /// Flip the CapsLock lock state itself — the latch and the LED, not a
     /// keystroke. Distinct from `KeyDown(NamedKey::CapsLock)`: that sends

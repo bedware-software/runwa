@@ -27,8 +27,8 @@ pub mod macos_ax;
 #[cfg(target_os = "macos")]
 pub mod secure_input;
 
-#[cfg(target_os = "macos")]
-pub mod macos_close_window;
+// Built on every host so its window choice is tested everywhere.
+pub mod close_window;
 
 #[cfg(target_os = "macos")]
 pub mod macos_move_window;

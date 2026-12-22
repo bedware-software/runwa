@@ -47,7 +47,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW,
-    GetForegroundWindow, GetMessageW, GetWindowRect, GetWindowThreadProcessId, KillTimer,
+    GetClassNameW, GetForegroundWindow, GetMessageW, GetWindowRect, GetWindowThreadProcessId, KillTimer,
     PostMessageW, PostThreadMessageW, RegisterClassW, SetTimer, SetWindowsHookExW,
     TranslateMessage, UnhookWindowsHookEx, DEVICE_NOTIFY_WINDOW_HANDLE, HHOOK, HWND_MESSAGE,
     KBDLLHOOKSTRUCT, LLKHF_INJECTED, LLMHF_INJECTED, MSG, MSLLHOOKSTRUCT, PBT_APMRESUMEAUTOMATIC,
@@ -1098,7 +1098,7 @@ fn inject_events(events: &[SyntheticEvent]) {
             }
             SyntheticEvent::CloseWindow => {
                 flush_inputs(&mut inputs);
-                close_foreground_window();
+                super::close_window::request();
             }
             SyntheticEvent::OpenModule(module) => {
                 // Flush first so a module that grabs focus sees the keys
@@ -1335,16 +1335,34 @@ fn vd_move_active_and_follow(n: u32) {
 /// exact message Alt+F4 and the title-bar × produce, minus the synthetic
 /// keystroke — so it's a request, not a kill: apps still get to show
 /// "save changes?" and to refuse. Posting rather than sending keeps the
-/// hook thread out of the target app's message loop.
-fn close_foreground_window() {
+/// calling thread out of the target app's message loop. Runwa's own windows
+/// and the shell are left alone (`close_window::pick_windows`); returns one
+/// line for the log.
+pub(super) fn close_foreground_window() -> String {
+    use super::close_window::{pick_windows, Foreground, Pick};
     let hwnd = unsafe { GetForegroundWindow() };
-    if hwnd.0.is_null() {
-        return;
-    }
-    unsafe {
-        if let Err(e) = PostMessageW(hwnd, WM_CLOSE, WPARAM(0), LPARAM(0)) {
-            eprintln!("[keyboard-remap] close_window: PostMessage failed: {e:?}");
+    let foreground = (!hwnd.0.is_null()).then(|| {
+        let mut pid = 0u32;
+        let mut class = [0u16; 256];
+        let len = unsafe {
+            GetWindowThreadProcessId(hwnd, Some(&mut pid));
+            GetClassNameW(hwnd, &mut class)
+        };
+        Foreground {
+            hwnd,
+            pid,
+            class: String::from_utf16_lossy(&class[..len.max(0) as usize]),
         }
+    });
+    match pick_windows(foreground, std::process::id()) {
+        Pick::Own => "a Runwa window is in front, but it has no focus in Electron; nothing closed".into(),
+        Pick::Nothing(why) => format!("{why}; nothing closed"),
+        Pick::Window(hwnd) => unsafe {
+            match PostMessageW(hwnd, WM_CLOSE, WPARAM(0), LPARAM(0)) {
+                Ok(()) => format!("closed window {:#x}", hwnd.0 as usize),
+                Err(e) => format!("PostMessage failed: {e:?}"),
+            }
+        },
     }
 }
 

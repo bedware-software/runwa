@@ -979,6 +979,64 @@ pub fn get_foreground_window() -> napi::Result<String> {
     }
 }
 
+/// The on-screen windows of every layer, front to back, for the
+/// `close_window` rule (`remap::close_window::pick_mac`). Empty when
+/// WindowServer answers nothing.
+pub(crate) fn onscreen_windows() -> Vec<crate::remap::close_window::CgWindow> {
+    let mut out = Vec::new();
+    unsafe {
+        let options = kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements;
+        let array_ref = CGWindowListCopyWindowInfo(options, kCGNullWindowID);
+        if array_ref.is_null() {
+            return out;
+        }
+        let key_layer = CFString::from_static_string("kCGWindowLayer");
+        let key_number = CFString::from_static_string("kCGWindowNumber");
+        let key_owner_pid = CFString::from_static_string("kCGWindowOwnerPID");
+        for i in 0..CFArrayGetCount(array_ref) {
+            let dict = CFArrayGetValueAtIndex(array_ref, i) as CFDictionaryRef;
+            if dict.is_null() {
+                continue;
+            }
+            let (Some(pid), Some(wid), Some(layer)) = (
+                cf_dict_get_i64(dict, key_owner_pid.as_concrete_TypeRef()),
+                cf_dict_get_i64(dict, key_number.as_concrete_TypeRef()),
+                cf_dict_get_i64(dict, key_layer.as_concrete_TypeRef()),
+            ) else {
+                continue;
+            };
+            if pid <= 0 || wid <= 0 {
+                continue;
+            }
+            out.push(crate::remap::close_window::CgWindow {
+                pid: pid as u32,
+                wid: wid as u32,
+                layer,
+            });
+        }
+        CFRelease(array_ref as CFTypeRef);
+    }
+    out
+}
+
+/// The pid of the active application, `NSWorkspace.frontmostApplication`.
+/// Read without Accessibility, so it is safe off the main thread even when
+/// the answer is Runwa itself. `None` when AppKit isn't loaded or nothing is
+/// frontmost.
+pub(crate) fn frontmost_pid() -> Option<u32> {
+    use objc2::msg_send;
+    use objc2::rc::Retained;
+    use objc2::runtime::{AnyClass, AnyObject};
+    objc2::rc::autoreleasepool(|_| {
+        let class = AnyClass::get(c"NSWorkspace")?;
+        let workspace: Option<Retained<AnyObject>> = unsafe { msg_send![class, sharedWorkspace] };
+        let app: Option<Retained<AnyObject>> =
+            unsafe { msg_send![&*workspace?, frontmostApplication] };
+        let pid: i32 = unsafe { msg_send![&*app?, processIdentifier] };
+        (pid > 0).then_some(pid as u32)
+    })
+}
+
 /// Locate the AX window whose CGWindowID matches `target_wid` in `pid`'s
 /// AXWindows list, and run `action` on it. Returns the action's result, or
 /// `false` when the app element / window list / matching window can't be

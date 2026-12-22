@@ -1036,10 +1036,9 @@ pub(super) fn inject(events: &[SyntheticEvent], base_flags: CGEventFlags) {
             }
             SyntheticEvent::CloseWindow => {
                 // No macOS keystroke means "close this window" in every
-                // app, so we press the window's Accessibility close button
-                // instead — on a detached thread, since AX is IPC. See
-                // `macos_close_window`.
-                super::macos_close_window::close_focused_window();
+                // app. JS decides which window has focus and closes it;
+                // see `close_window`.
+                super::close_window::request();
                 continue;
             }
             SyntheticEvent::OpenModule(module) => {

@@ -1,8 +1,10 @@
-import { app } from 'electron'
+import { app, BrowserWindow } from 'electron'
 import fs from 'fs'
 import path from 'path'
 import type { KeyboardRemapRulesView } from '@shared/types'
 import {
+  closeForegroundWindowAsync,
+  setCloseWindowCallback,
   setOpenModuleCallback,
   setShellCommandCallback,
   setWorkspaceBackAndForth,
@@ -18,6 +20,8 @@ import { KEYBOARD_REMAP_ID } from '@shared/keyboard-remap'
 import { RULES_TEMPLATE } from './rules-template'
 import { buildRulesView } from './rules-view'
 import { runRemapShellCommand } from './shell'
+import { closeFocusedWindow } from './pure/close-focused-window'
+import { paletteWindow } from '../../palette-window'
 import { watchSecureInput } from './secure-input'
 import {
   isAccessibilityTrusted,
@@ -36,6 +40,19 @@ const HINT_MESSAGE_MAX_CHARS = 140
  *  to the previous desktop. Off by default — `alternate_workspace` covers it. */
 export const WORKSPACE_BACK_AND_FORTH_KEY = 'workspaceBackAndForth'
 export const WORKSPACE_BACK_AND_FORTH_DEFAULT = false
+
+/** A `close_window` rule fired (Space+Q). See `closeFocusedWindow`. */
+function onCloseWindowRule(): void {
+  closeFocusedWindow({
+    paletteOpen: () => paletteWindow.getBrowserWindow()?.isVisible() === true,
+    hidePalette: () => paletteWindow.hide(true),
+    focusedOwnWindow: () => BrowserWindow.getFocusedWindow(),
+    closeForeign: closeForegroundWindowAsync
+  }).then(
+    (line) => console.log(`[keyboard-remap] close_window: ${line}`),
+    (err) => console.warn('[keyboard-remap] close_window failed', err)
+  )
+}
 
 /**
  * Lifecycle owner for the native keyboard-remap hook.
@@ -76,6 +93,11 @@ class KeyboardRemapService {
       setShellCommandCallback(runRemapShellCommand)
     } catch (err) {
       console.warn('[keyboard-remap] failed to subscribe to shell rules', err)
+    }
+    try {
+      setCloseWindowCallback(onCloseWindowRule)
+    } catch (err) {
+      console.warn('[keyboard-remap] failed to subscribe to close_window', err)
     }
 
     if (process.platform === 'darwin' && !isAccessibilityTrusted()) {

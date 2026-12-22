@@ -17,6 +17,8 @@ interface NativeAddon {
   setWorkspaceBackAndForth(enabled: boolean): void
   setOpenModuleCallback(cb: (moduleId: string) => void): void
   setShellCommandCallback(cb: (command: string) => void): void
+  setCloseWindowCallback?(cb: (reason: string) => void): void
+  closeForegroundWindowAsync?(): Promise<string>
   setSecureInputCallback?(cb: (holderPid: number) => void): void
   getSecureInputHolder?(): number
 }
@@ -131,6 +133,32 @@ export function setShellCommandCallback(cb: (command: string) => void): void {
     return
   }
   mod.setShellCommandCallback(cb)
+}
+
+/**
+ * Subscribe to `close_window` rule presses. The hook only enqueues; the
+ * callback runs on the main thread, where Runwa's own windows may be
+ * touched. Returns false when the addon predates the export — it then
+ * closes another app's window by itself, as before, and never Runwa's.
+ */
+export function setCloseWindowCallback(cb: () => void): boolean {
+  const mod = loadAddon()
+  if (typeof mod.setCloseWindowCallback !== 'function') return false
+  mod.setCloseWindowCallback(() => cb())
+  return true
+}
+
+/**
+ * Close the focused window of the app in front, when that app isn't Runwa.
+ * Runs off the main thread; closes nothing when it can't tell which window
+ * has focus. Resolves to one line for the log.
+ */
+export function closeForegroundWindowAsync(): Promise<string> {
+  const mod = loadAddon()
+  if (typeof mod.closeForegroundWindowAsync !== 'function') {
+    return Promise.resolve('native addon predates closeForegroundWindowAsync; nothing closed')
+  }
+  return mod.closeForegroundWindowAsync()
 }
 
 /**

@@ -555,6 +555,41 @@ pub fn set_shell_command_callback(
     Ok(())
 }
 
+/// Register a JS callback invoked whenever a `close_window` keyboard-remap
+/// rule fires. JS closes Runwa's own focused window or hides the palette on
+/// the main thread, and otherwise calls `close_foreground_window_async`.
+/// Calling again replaces the previous subscriber.
+#[napi]
+pub fn set_close_window_callback(
+    callback: ThreadsafeFunction<String, Unknown<'static>, String, Status, false>,
+) -> napi::Result<()> {
+    remap::close_window::set_callback(callback);
+    Ok(())
+}
+
+pub struct CloseForegroundTask;
+
+impl napi::Task for CloseForegroundTask {
+    type Output = String;
+    type JsValue = String;
+
+    fn compute(&mut self) -> napi::Result<String> {
+        Ok(remap::close_window::close_foreground_window())
+    }
+
+    fn resolve(&mut self, _env: napi::Env, output: String) -> napi::Result<String> {
+        Ok(output)
+    }
+}
+
+/// Close the focused window of the app in front, when it isn't Runwa, on a
+/// libuv worker thread (Accessibility is IPC into that app). Closes nothing
+/// when the focused window can't be named. Resolves to one line for the log.
+#[napi]
+pub fn close_foreground_window_async() -> napi::bindgen_prelude::AsyncTask<CloseForegroundTask> {
+    napi::bindgen_prelude::AsyncTask::new(CloseForegroundTask)
+}
+
 #[napi]
 pub fn validate_keyboard_remap(rules_json: String) -> napi::Result<()> {
     remap::validate(&rules_json).map_err(napi::Error::from_reason)
