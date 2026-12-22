@@ -103,7 +103,7 @@ export interface Free3Key {
   label: string
   /** Windows virtual-key code: what the firmware expects in a step's "c". */
   vk: number
-  /** `KeyboardEvent.code` of the key; not sent, the firmware reads only "c". */
+  /** `KeyboardEvent.code` of the key; not sent (see `STEP_NAME`). */
   name: string
 }
 
@@ -399,6 +399,17 @@ const HOLD_MS = 30
 const GAP_MS = 10
 
 /**
+ * The key name `k` of the first step. The key pressed comes from `c`, but the
+ * firmware also takes the name of the first step, without checking that there
+ * is one, to tell its own media keys ("AudioVolumeUp" and the like) apart -
+ * at a press, and for every click each time it switches on over Bluetooth
+ * (app 0x1b3aa). Without a name the remote does not start in that position at
+ * all (2026-12-22, #225). Any text that is not a media key does; one letter
+ * keeps five keys within one Bluetooth packet.
+ */
+const STEP_NAME = 'x'
+
+/**
  * The steps of one key combination: press the keys in order, hold, release
  * them in reverse - with a `wait` after every press and every release but
  * the last one, which ends the macro anyway.
@@ -407,13 +418,12 @@ const GAP_MS = 10
  * i/2 and expects pairs "action, wait": two actions in a row land in the
  * same step and the second overwrites the first, and a step without a wait
  * ends the macro (executor 0x1972e). Without the waits Ctrl+D came out as a
- * held bare d. A step carries only `c`: the firmware never reads the key
- * name `k`, and without it five keys still fit one Bluetooth packet.
+ * held bare d. The first step also carries a name, see `STEP_NAME`.
  */
 export function free3Steps(keys: readonly Free3Key[]): Array<Record<string, string | number>> {
   const steps: Array<Record<string, string | number>> = []
   keys.forEach((k, i) => {
-    steps.push({ t: 'down', c: k.vk })
+    steps.push(i === 0 ? { t: 'down', k: STEP_NAME, c: k.vk } : { t: 'down', c: k.vk })
     steps.push({ t: 'wait', ms: i === keys.length - 1 ? HOLD_MS : GAP_MS })
   })
   for (const k of [...keys].reverse()) {
@@ -421,7 +431,7 @@ export function free3Steps(keys: readonly Free3Key[]): Array<Record<string, stri
     steps.push({ t: 'wait', ms: GAP_MS })
   }
   // The last release needs no pause: a step without one is sent, then ends
-  // the macro. Dropping it keeps five keys within 452 bytes.
+  // the macro. Dropping it keeps five keys within 460 bytes.
   steps.pop()
   return steps
 }

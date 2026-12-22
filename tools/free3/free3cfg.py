@@ -138,7 +138,9 @@ def combo(button, gesture, keys, switch, wait_ms):
     # The firmware puts element i of "v" into macro step i/2 and wants pairs
     # "action, wait": two actions in a row overwrite each other and a step
     # without a wait ends the macro. So a wait follows every press and release
-    # (the last one ends the macro anyway). Same as Runwa's free3Steps.
+    # (the last one ends the macro anyway). The first step must have a name "k":
+    # without it the remote reads a null pointer when it switches on and does
+    # not start (#225). Same as Runwa's free3Steps.
     names = [k for k in keys.lower().split('+') if k]
     steps = []
     for i, k in enumerate(names):
@@ -146,6 +148,7 @@ def combo(button, gesture, keys, switch, wait_ms):
     for k in reversed(names):
         steps += [{'t': 'up', 'c': KEYS[k][0]}, {'t': 'wait', 'ms': 10}]
     steps.pop()
+    steps[0] = {'t': 'down', 'k': 'x', 'c': steps[0]['c']}
     return {'o': 'set', 's': switch, 'k': int(button), 'm': 'keyboard', 'e': gesture, 'v': steps, 'r': 1}
 
 

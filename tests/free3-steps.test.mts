@@ -24,6 +24,12 @@ import {
 // slot and sends a keyboard report: id 01, modifier byte (always 00 - the
 // executor keeps modifiers in key slots), reserved, six key slots. A step
 // without a pause ends the macro.
+//
+// Name of the first step: a press (app 0x1a250, 0x1a398, 0x1a498) and the
+// start of Bluetooth when the remote switches on (app 0x1b3aa, all three
+// clicks of the slider's position) compare v[0].k with the media key names
+// and do not check that it is there. Without it the firmware reads through a
+// null pointer. Seen on the remote on 2026-12-22 (#225): it did not switch on.
 
 interface Step {
   action?: { up: boolean; hid: number; slot: number }
@@ -43,6 +49,17 @@ function hidOf(vk: number): number {
   const other: Record<number, number> = { 0x0d: 0x28, 0x1b: 0x29, 0x08: 0x2a, 0x2e: 0x4c }
   if (vk in other) return other[vk]
   throw new Error(`no HID usage for VK ${vk} in the model`)
+}
+
+const MEDIA_KEYS = [
+  'AudioVolumeUp', 'AudioVolumeDown', 'AudioVolumeMute', 'MediaTrackPrevious', 'MediaTrackNext', 'MediaStop'
+]
+
+/** The firmware's look at the first step's name; throws where it reads through a null pointer. */
+function firstStepIsMediaKey(message: string): boolean {
+  const name = JSON.parse(message.trimStart()).v[0].k as string | undefined
+  if (typeof name !== 'string') throw new Error('null pointer: the first step has no name')
+  return MEDIA_KEYS.includes(name)
 }
 
 function parse(message: string): Step[] {
@@ -157,7 +174,7 @@ test('a single key and a single modifier are pressed and released', () => {
 test('a pause after every press and release but the last: 10 ms between keys, 30 ms held', () => {
   const { v } = JSON.parse(set('Ctrl+D')) as { v: Array<Record<string, unknown>> }
   assert.deepEqual(v, [
-    { t: 'down', c: 0xa2 },
+    { t: 'down', k: 'x', c: 0xa2 },
     { t: 'wait', ms: 10 },
     { t: 'down', c: 0x44 },
     { t: 'wait', ms: 30 },
@@ -198,10 +215,26 @@ test('the switch-off setting is still a valid macro behind its blank', () => {
   assert.deepEqual(held(message), ['F24', ''])
 })
 
+test('the first step has a name that is no media key, or the remote does not switch on', () => {
+  // The format of Runwa 0.1.242, after which the remote stayed off in position P.
+  const nameless = JSON.stringify({
+    o: 'set', s: 'P', k: 1, m: 'keyboard', e: 'click',
+    v: [{ t: 'down', c: 13 }, { t: 'wait', ms: 30 }, { t: 'up', c: 13 }], r: 1
+  })
+  assert.throws(() => firstStepIsMediaKey(nameless), /null pointer/)
+  assert.equal(firstStepIsMediaKey(oldSetMessage('Super+D')), false)
+  for (const gesture of ['click', 'double', 'long'] as const) {
+    for (const combo of ['F13', 'Return', 'Esc', 'Super+D', 'RCtrl', 'Ctrl+Alt+Shift+Super+D']) {
+      assert.equal(firstStepIsMediaKey(set(combo, gesture)), false, `${gesture} ${combo}`)
+    }
+  }
+  assert.equal(firstStepIsMediaKey(free3ClearMessage(1, 'double')), false)
+})
+
 // ---- Packet limit -------------------------------------------------------------
 
-/** About the longest setting before this change (five keys, with names); it went whole over Bluetooth. */
-const PACKET_LIMIT = 452
+/** The longest setting. A Bluetooth packet from Windows carries 514 bytes; where it is smaller, the setting is cut. */
+const PACKET_LIMIT = 460
 
 test('the longest five-key setting still fits one Bluetooth packet', () => {
   const layout: Free3Layout = {
