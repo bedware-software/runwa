@@ -1421,6 +1421,13 @@ pub(super) fn set_input_language(code: LanguageCode) {
 // the requested language however many are installed, and makes a repeat of
 // the same chord a no-op — no switcher overlay, no cycling past the
 // language you asked for.
+//
+// The switcher lives in Explorer. A replacement shell such as WinRust ends
+// Explorer, and its own Win+Space skips injected keys, so there the press
+// reaches nobody. TSF is no way out either: `ActivateProfile` with
+// `TF_IPPMF_FORSESSION` returns S_OK and leaves another program's layout as
+// it was. Without Explorer we therefore do post the message, to the control
+// that has the focus, for every app but the ones known to hang on it.
 
 /// How long to give one Win+Space press to land before pressing again.
 const LANG_SETTLE: std::time::Duration = std::time::Duration::from_millis(400);
@@ -1475,6 +1482,11 @@ fn apply_language(code: LanguageCode) {
         return;
     }
 
+    if !explorer_has_switcher() {
+        request_layout(hwnd, target);
+        return;
+    }
+
     // One full cycle visits every loaded entry, so that many presses is
     // always enough to reach any one of them.
     let presses = loaded_layouts().len().max(1);
@@ -1493,6 +1505,96 @@ fn apply_language(code: LanguageCode) {
          — is the Win+Space input-switch hotkey disabled?",
         code.as_str()
     );
+}
+
+/// True while Explorer is the shell or has a taskbar up: its Win+Space
+/// switcher works then. WinRust's bar has a `Shell_TrayWnd` of its own, so
+/// the class alone says nothing; the owner has to be Explorer.
+fn explorer_has_switcher() -> bool {
+    use windows::core::w;
+    use windows::Win32::UI::WindowsAndMessaging::{FindWindowExW, GetShellWindow};
+
+    if process_file_name(unsafe { GetShellWindow() }).as_deref() == Some("explorer.exe") {
+        return true;
+    }
+    let mut tray = HWND::default();
+    while let Ok(next) = unsafe { FindWindowExW(None, tray, w!("Shell_TrayWnd"), None) } {
+        if next.0.is_null() {
+            break;
+        }
+        if process_file_name(next).as_deref() == Some("explorer.exe") {
+            return true;
+        }
+        tray = next;
+    }
+    false
+}
+
+/// Lower-case file name of the program that owns the window.
+fn process_file_name(hwnd: HWND) -> Option<String> {
+    if hwnd.0.is_null() {
+        return None;
+    }
+    let mut pid = 0u32;
+    unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
+    let path = crate::windows_impl::get_process_info(pid).1?;
+    path.rsplit(['\\', '/']).next().map(str::to_lowercase)
+}
+
+/// Apps that hang for good on `WM_INPUTLANGCHANGEREQUEST` (see above).
+fn hangs_on_layout_request(file_name: &str) -> bool {
+    matches!(file_name, "warp.exe" | "warp-preview.exe")
+}
+
+/// Ask the window in front to take the layout itself: first the control
+/// that has the focus, then the top-level window, since some apps listen
+/// only there.
+fn request_layout(hwnd: HWND, target: HKL) {
+    if process_file_name(hwnd).is_some_and(|name| hangs_on_layout_request(&name)) {
+        eprintln!("[keyboard-remap] change_language: no Explorer switcher, and this app hangs without it");
+        return;
+    }
+    let focus = focused_control().unwrap_or(hwnd);
+    let tid = layout_thread(focus);
+    if thread_primary_lang(tid) == Some(hkl_primary(target)) {
+        return;
+    }
+    for window in [focus, hwnd] {
+        let posted = unsafe {
+            PostMessageW(window, WM_INPUTLANGCHANGEREQUEST, WPARAM(0), LPARAM(target.0 as isize))
+        };
+        if let Err(e) = posted {
+            eprintln!("[keyboard-remap] change_language: PostMessage failed: {e:?}");
+        } else if wait_for_lang(tid, hkl_primary(target)) {
+            return;
+        }
+    }
+    eprintln!("[keyboard-remap] change_language: the window in front did not take the layout");
+}
+
+fn focused_control() -> Option<HWND> {
+    use windows::Win32::UI::WindowsAndMessaging::{GetGUIThreadInfo, GUITHREADINFO};
+    let mut info = GUITHREADINFO {
+        cbSize: std::mem::size_of::<GUITHREADINFO>() as u32,
+        ..Default::default()
+    };
+    unsafe { GetGUIThreadInfo(0, &mut info) }.ok()?;
+    (!info.hwndFocus.0.is_null()).then_some(info.hwndFocus)
+}
+
+/// The thread whose layout the window types with. A console window reports
+/// the program inside it, which has no layout: its input runs in conhost,
+/// the owner of its IME window.
+fn layout_thread(hwnd: HWND) -> u32 {
+    use windows::Win32::UI::Input::Ime::ImmGetDefaultIMEWnd;
+    let tid = unsafe { GetWindowThreadProcessId(hwnd, None) };
+    if thread_primary_lang(tid).is_none() {
+        let ime = unsafe { ImmGetDefaultIMEWnd(hwnd) };
+        if !ime.0.is_null() {
+            return unsafe { GetWindowThreadProcessId(ime, None) };
+        }
+    }
+    tid
 }
 
 /// Inject the shell's input-switch chord. The remap layer's physical
@@ -1717,6 +1819,62 @@ mod chain_watcher_tests {
         assert!(!watcher.hwnd.0.is_null(), "message-only window created");
         assert_ne!(watcher.power, 0, "resume notification registered");
         unsafe { watcher.remove() };
+    }
+}
+
+#[cfg(test)]
+mod layout_request_tests {
+    use super::*;
+
+    #[test]
+    fn warp_is_never_asked() {
+        assert!(hangs_on_layout_request("warp.exe"));
+        assert!(!hangs_on_layout_request("telegram.exe"));
+    }
+
+    #[test]
+    fn the_owner_of_a_window_is_told_by_its_file_name() {
+        assert_eq!(process_file_name(HWND::default()), None);
+        let watcher = unsafe { ChainWatcher::install() }.expect("a window of ours");
+        let own = std::env::current_exe().unwrap();
+        let own = own.file_name().unwrap().to_string_lossy().to_lowercase();
+        assert_eq!(process_file_name(watcher.hwnd), Some(own));
+        unsafe { watcher.remove() };
+    }
+
+    /// Prints what this machine's shell is, then switches a hidden window of
+    /// its own to every loaded layout: `cargo test layout_request -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "needs a desktop session with two layouts"]
+    fn a_window_takes_the_layout_it_is_asked_for() {
+        use windows::core::w;
+        println!("Explorer's switcher: {}", explorer_has_switcher());
+        let (tx, rx) = std::sync::mpsc::channel();
+        let pump = thread::spawn(move || unsafe {
+            let hwnd = CreateWindowExW(
+                WINDOW_EX_STYLE(0), w!("STATIC"), w!("runwa layout test"), WINDOW_STYLE(0),
+                0, 0, 10, 10, None, None, None, None,
+            )
+            .unwrap();
+            tx.send(hwnd.0 as isize).unwrap();
+            let mut msg = MSG::default();
+            while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+                let _ = TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+        });
+        let hwnd = HWND(rx.recv().unwrap() as *mut _);
+        let tid = unsafe { GetWindowThreadProcessId(hwnd, None) };
+        for layout in loaded_layouts() {
+            unsafe {
+                PostMessageW(hwnd, WM_INPUTLANGCHANGEREQUEST, WPARAM(0), LPARAM(layout.0 as isize)).unwrap();
+            }
+            let took = wait_for_lang(tid, hkl_primary(layout));
+            println!("{:X}: {took}", layout.0 as usize as u32);
+            assert!(took);
+        }
+        unsafe { PostThreadMessageW(tid, WM_QUIT, WPARAM(0), LPARAM(0)).unwrap() };
+        pump.join().unwrap();
     }
 }
 
