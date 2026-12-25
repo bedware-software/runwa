@@ -1225,10 +1225,116 @@ fn parse_desktop_color(value: &str) -> Result<COLORREF, String> {
     Ok(COLORREF(red | (green << 8) | (blue << 16)))
 }
 
+/// True when WinRust (github.com/HuhDept/WinRust) paints the desktop instead
+/// of Explorer. Its window is the sure sign. At sign-in Runwa can be up before
+/// that window, so WinRust's own "replace Explorer" switch counts too, unless
+/// its native desktop mode leaves the desktop to Explorer.
+fn winrust_paints_desktop() -> bool {
+    use windows::core::w;
+    use windows::Win32::UI::WindowsAndMessaging::FindWindowW;
+
+    if unsafe { FindWindowW(w!("Progman"), w!("rs-desktop")) }.is_ok() {
+        return true;
+    }
+
+    let mut key = HKEY::default();
+    let status = unsafe {
+        RegOpenKeyExW(
+            HKEY_CURRENT_USER,
+            w!("Software\\rs-shell"),
+            0,
+            KEY_QUERY_VALUE,
+            &mut key,
+        )
+    };
+    if status.is_err() {
+        return false;
+    }
+    let key = RegistryKey(key);
+    let is_on = |name| matches!(read_theme_value(key.0, name), Ok(1));
+    is_on(w!("ReplaceExplorer")) && !is_on(w!("NativeDesktop"))
+}
+
+/// An 8x8 24-bit BMP filled with one color.
+fn solid_color_bmp(color: COLORREF) -> Vec<u8> {
+    const SIDE: u32 = 8;
+    const HEADERS: u32 = 14 + 40;
+    // Rows are padded to 4 bytes; 8 pixels of 3 bytes need no padding.
+    const PIXELS: u32 = SIDE * SIDE * 3;
+
+    let mut bmp = Vec::with_capacity((HEADERS + PIXELS) as usize);
+    // BITMAPFILEHEADER
+    bmp.extend_from_slice(b"BM");
+    bmp.extend_from_slice(&(HEADERS + PIXELS).to_le_bytes());
+    bmp.extend_from_slice(&0u32.to_le_bytes());
+    bmp.extend_from_slice(&HEADERS.to_le_bytes());
+    // BITMAPINFOHEADER
+    bmp.extend_from_slice(&40u32.to_le_bytes());
+    bmp.extend_from_slice(&SIDE.to_le_bytes());
+    bmp.extend_from_slice(&SIDE.to_le_bytes());
+    bmp.extend_from_slice(&1u16.to_le_bytes());
+    bmp.extend_from_slice(&24u16.to_le_bytes());
+    bmp.extend_from_slice(&BI_RGB.0.to_le_bytes());
+    bmp.extend_from_slice(&PIXELS.to_le_bytes());
+    bmp.extend_from_slice(&[0u8; 16]);
+    // COLORREF is 0x00BBGGRR; a BMP pixel is stored blue, green, red.
+    let [red, green, blue, _] = color.0.to_le_bytes();
+    for _ in 0..SIDE * SIDE {
+        bmp.extend_from_slice(&[blue, green, red]);
+    }
+    bmp
+}
+
+/// Show a solid color on WinRust's desktop. It knows pictures only: it follows
+/// the wallpaper path in the registry and paints that file. Each color has a
+/// file of its own, because WinRust repaints when the path changes.
+fn set_desktop_background_picture(color: COLORREF) -> Result<(), String> {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        SendNotifyMessageW, SystemParametersInfoW, SPIF_UPDATEINIFILE, SPI_SETDESKWALLPAPER,
+    };
+
+    let dir = std::env::var_os("LOCALAPPDATA")
+        .map(|base| std::path::PathBuf::from(base).join("Runwa"))
+        .ok_or("LOCALAPPDATA is not set")?;
+    let [red, green, blue, _] = color.0.to_le_bytes();
+    let path = dir.join(format!("background-{red:02X}{green:02X}{blue:02X}.bmp"));
+    let bmp = solid_color_bmp(color);
+    if std::fs::read(&path).ok().as_ref() != Some(&bmp) {
+        std::fs::create_dir_all(&dir)
+            .and_then(|()| std::fs::write(&path, &bmp))
+            .map_err(|error| format!("Writing {} failed: {error}", path.display()))?;
+    }
+
+    let mut wide = to_wide(&path.to_string_lossy());
+    unsafe {
+        SystemParametersInfoW(
+            SPI_SETDESKWALLPAPER,
+            0,
+            Some(wide.as_mut_ptr().cast::<c_void>()),
+            SPIF_UPDATEINIFILE,
+        )
+        .map_err(|error| format!("Setting the desktop wallpaper failed: {error}"))?;
+        // Announced without SPIF_SENDCHANGE, which would wait for every
+        // window in turn. WinRust also polls, so a lost message only delays it.
+        let _ = SendNotifyMessageW(
+            HWND_BROADCAST,
+            WM_SETTINGCHANGE,
+            WPARAM(SPI_SETDESKWALLPAPER.0 as usize),
+            LPARAM(0),
+        );
+    }
+    Ok(())
+}
+
 /// Reveal a solid desktop color while preserving Windows' configured image
-/// path so a future SetWallpaper call can turn picture mode back on.
+/// path so a future SetWallpaper call can turn picture mode back on. Where
+/// WinRust paints the desktop the color goes there as a picture instead:
+/// `IDesktopWallpaper` lives in Explorer's shell process, which WinRust ends.
 pub fn set_desktop_background_color(value: &str) -> napi::Result<()> {
     let color = parse_desktop_color(value).map_err(napi::Error::from_reason)?;
+    if winrust_paints_desktop() {
+        return set_desktop_background_picture(color).map_err(napi::Error::from_reason);
+    }
     ensure_com_init();
 
     let wallpaper = unsafe {
@@ -1505,7 +1611,26 @@ pub fn launch_elevated(path: &str, args: Option<&str>, cwd: Option<&str>) -> nap
 
 #[cfg(test)]
 mod desktop_color_tests {
-    use super::parse_desktop_color;
+    use super::{parse_desktop_color, solid_color_bmp};
+
+    #[test]
+    fn solid_bmp_has_the_declared_size_and_bgr_pixels() {
+        let bmp = solid_color_bmp(parse_desktop_color("#123456").unwrap());
+        assert_eq!(&bmp[..2], b"BM");
+        assert_eq!(bmp.len(), 246);
+        assert_eq!(bmp[2..6], 246u32.to_le_bytes());
+        assert_eq!(bmp[10..14], 54u32.to_le_bytes());
+        assert!(bmp[54..].chunks(3).all(|pixel| pixel == [0x56, 0x34, 0x12]));
+    }
+
+    /// Changes the real desktop, so it runs only by hand:
+    /// `RUNWA_TEST_COLOR=#000000 cargo test live_desktop_color -- --ignored`
+    #[test]
+    #[ignore]
+    fn live_desktop_color() {
+        let color = std::env::var("RUNWA_TEST_COLOR").expect("RUNWA_TEST_COLOR");
+        super::set_desktop_background_color(&color).unwrap();
+    }
 
     #[test]
     fn converts_rgb_hex_to_windows_colorref_order() {

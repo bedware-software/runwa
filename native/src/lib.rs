@@ -719,7 +719,8 @@ pub fn set_system_theme(theme: String) -> napi::Result<()> {
 
 /// Windows-only: reveal a solid desktop color in `#RRGGBB` format. The
 /// configured picture path is left intact, but Windows picture/slideshow mode
-/// is disabled until another wallpaper is applied.
+/// is disabled until another wallpaper is applied. Where WinRust paints
+/// the desktop, the color is applied as a one-color picture instead.
 #[napi]
 pub fn set_desktop_background_color(color: String) -> napi::Result<()> {
     #[cfg(target_os = "windows")]

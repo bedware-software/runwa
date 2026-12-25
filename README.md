@@ -195,7 +195,7 @@ Switches the Windows or macOS system appearance between light and dark, manually
 
 - Modes: *Manual* (the default) and *Scheduled*. Default times are 07:00 for light and 19:00 for dark.
 - *Toggle theme* in Command Palette switches the appearance and sets the mode to Manual; *Themes on schedule* sets it back to Scheduled and applies the theme for the current time.
-- Windows: optionally sets a solid desktop background colour for each theme.
+- Windows: optionally sets a solid desktop background colour for each theme. This also works when [WinRust](https://github.com/HuhDept/WinRust) draws the desktop instead of Explorer.
 
 ### Free3 Remote
 
