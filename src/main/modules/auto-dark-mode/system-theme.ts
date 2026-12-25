@@ -13,6 +13,7 @@ interface NativeThemeAddon {
   getSystemTheme(): string
   setSystemTheme(theme: SystemTheme): void
   setDesktopBackgroundColor(color: string): void
+  setDesktopBackgroundPicture(path: string): void
 }
 
 const APPLE_SCRIPT_TIMEOUT_MS = 15_000
@@ -34,10 +35,11 @@ function loadWindowsAddon(): NativeThemeAddon {
     if (
       typeof loaded.getSystemTheme !== 'function' ||
       typeof loaded.setSystemTheme !== 'function' ||
-      typeof loaded.setDesktopBackgroundColor !== 'function'
+      typeof loaded.setDesktopBackgroundColor !== 'function' ||
+      typeof loaded.setDesktopBackgroundPicture !== 'function'
     ) {
       throw new Error(
-        'native addon is missing getSystemTheme / setSystemTheme / setDesktopBackgroundColor'
+        'native addon is missing getSystemTheme / setSystemTheme / setDesktopBackgroundColor / setDesktopBackgroundPicture'
       )
     }
     addon = loaded as NativeThemeAddon
@@ -191,4 +193,21 @@ export async function setWindowsDesktopBackgroundColor(
   }
 
   loadWindowsAddon().setDesktopBackgroundColor(color)
+}
+
+/** Show a picture on every virtual desktop. */
+export async function setWindowsDesktopBackgroundPicture(
+  picture: string,
+  options: SystemThemeOperationOptions = {}
+): Promise<void> {
+  if (process.platform !== 'win32') {
+    throw new Error(
+      `Desktop picture control is unsupported on ${process.platform}`
+    )
+  }
+  if (options.signal?.aborted) {
+    throw new Error('Desktop picture change was cancelled.')
+  }
+
+  loadWindowsAddon().setDesktopBackgroundPicture(picture)
 }

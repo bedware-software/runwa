@@ -236,6 +236,7 @@ function validateGeneratedPackage() {
     'getSystemTheme',
     'setSystemTheme',
     'setDesktopBackgroundColor',
+    'setDesktopBackgroundPicture',
     // The launcher degrades silently without these — apps would go back to
     // inheriting runwa's elevated token, which is exactly the bug the
     // de-elevated launch path exists to prevent. Fail the build instead.

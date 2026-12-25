@@ -736,6 +736,22 @@ pub fn set_desktop_background_color(color: String) -> napi::Result<()> {
     }
 }
 
+/// Windows-only: show a picture file as the wallpaper of every virtual desktop.
+#[napi]
+pub fn set_desktop_background_picture(path: String) -> napi::Result<()> {
+    #[cfg(target_os = "windows")]
+    {
+        windows_impl::set_desktop_background_picture(&path)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = path;
+        Err(napi::Error::from_reason(
+            "Native desktop picture control is only available on Windows",
+        ))
+    }
+}
+
 /// Route Check: the route the IP stack picks for one destination address.
 /// `interface_index` is the interface it leaves through (match it against
 /// `NetInterfaceInfo.index` or `.ipv6_index`); `error` is set instead when

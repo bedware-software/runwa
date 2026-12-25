@@ -35,7 +35,7 @@ use windows::Win32::System::Threading::{
 };
 use windows::Win32::UI::Shell::{
     DesktopWallpaper, IDesktopWallpaper, IVirtualDesktopManager, ShellExecuteExW,
-    VirtualDesktopManager, SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SHELLEXECUTEINFOW,
+    VirtualDesktopManager, DWPOS_FILL, SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SHELLEXECUTEINFOW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     BringWindowToTop, DrawIconEx, EnumChildWindows, EnumWindows, GetClassLongPtrW, GetClassNameW,
@@ -1285,14 +1285,9 @@ fn solid_color_bmp(color: COLORREF) -> Vec<u8> {
     bmp
 }
 
-/// Show a solid color on WinRust's desktop. It knows pictures only: it follows
-/// the wallpaper path in the registry and paints that file. Each color has a
-/// file of its own, because WinRust repaints when the path changes.
-fn set_desktop_background_picture(color: COLORREF) -> Result<(), String> {
-    use windows::Win32::UI::WindowsAndMessaging::{
-        SendNotifyMessageW, SystemParametersInfoW, SPIF_UPDATEINIFILE, SPI_SETDESKWALLPAPER,
-    };
-
+/// Show a solid color on WinRust's desktop, which knows pictures only. Each
+/// color has a file of its own, because WinRust repaints when the path changes.
+fn set_winrust_color(color: COLORREF) -> Result<(), String> {
     let dir = std::env::var_os("LOCALAPPDATA")
         .map(|base| std::path::PathBuf::from(base).join("Runwa"))
         .ok_or("LOCALAPPDATA is not set")?;
@@ -1304,8 +1299,17 @@ fn set_desktop_background_picture(color: COLORREF) -> Result<(), String> {
             .and_then(|()| std::fs::write(&path, &bmp))
             .map_err(|error| format!("Writing {} failed: {error}", path.display()))?;
     }
+    set_winrust_picture(&path.to_string_lossy())
+}
 
-    let mut wide = to_wide(&path.to_string_lossy());
+/// Show a picture on WinRust's desktop. It follows the wallpaper path in the
+/// registry and paints that file on every virtual desktop alike.
+fn set_winrust_picture(path: &str) -> Result<(), String> {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        SendNotifyMessageW, SystemParametersInfoW, SPIF_UPDATEINIFILE, SPI_SETDESKWALLPAPER,
+    };
+
+    let mut wide = to_wide(path);
     unsafe {
         SystemParametersInfoW(
             SPI_SETDESKWALLPAPER,
@@ -1333,7 +1337,7 @@ fn set_desktop_background_picture(color: COLORREF) -> Result<(), String> {
 pub fn set_desktop_background_color(value: &str) -> napi::Result<()> {
     let color = parse_desktop_color(value).map_err(napi::Error::from_reason)?;
     if winrust_paints_desktop() {
-        return set_desktop_background_picture(color).map_err(napi::Error::from_reason);
+        return set_winrust_color(color).map_err(napi::Error::from_reason);
     }
     ensure_com_init();
 
@@ -1372,6 +1376,53 @@ pub fn set_desktop_background_color(value: &str) -> napi::Result<()> {
         }
     }
 
+    Ok(())
+}
+
+/// Show a picture as the wallpaper of every virtual desktop. Windows 11 keeps
+/// one wallpaper per virtual desktop and `IDesktopWallpaper` changes only the
+/// current one, so the others are set one by one.
+pub fn set_desktop_background_picture(path: &str) -> napi::Result<()> {
+    if !std::path::Path::new(path).is_file() {
+        return Err(napi::Error::from_reason(format!(
+            "The desktop picture {path} does not exist"
+        )));
+    }
+    if winrust_paints_desktop() {
+        return set_winrust_picture(path).map_err(napi::Error::from_reason);
+    }
+    ensure_com_init();
+
+    let wide = to_wide(path);
+    let show = || -> windows::core::Result<()> {
+        unsafe {
+            let wallpaper: IDesktopWallpaper =
+                CoCreateInstance(&DesktopWallpaper, None, CLSCTX_LOCAL_SERVER)?;
+            wallpaper.SetPosition(DWPOS_FILL)?;
+            wallpaper.SetWallpaper(PCWSTR::null(), PCWSTR(wide.as_ptr()))?;
+            // The picture stays hidden if a solid color was shown before.
+            wallpaper.Enable(TRUE)
+        }
+    };
+    show().map_err(|error| {
+        napi::Error::from_reason(format!("Setting the desktop picture failed: {error}"))
+    })?;
+
+    let desktops = winvd::get_desktops().map_err(|error| {
+        napi::Error::from_reason(format!("Listing the virtual desktops failed: {error:?}"))
+    })?;
+    let failed: Vec<String> = desktops
+        .iter()
+        .filter_map(|desktop| desktop.set_wallpaper(path).err())
+        .map(|error| format!("{error:?}"))
+        .collect();
+    if let Some(first) = failed.first() {
+        return Err(napi::Error::from_reason(format!(
+            "The picture was not set on {} of {} virtual desktops: {first}",
+            failed.len(),
+            desktops.len()
+        )));
+    }
     Ok(())
 }
 
@@ -1630,6 +1681,19 @@ mod desktop_color_tests {
     fn live_desktop_color() {
         let color = std::env::var("RUNWA_TEST_COLOR").expect("RUNWA_TEST_COLOR");
         super::set_desktop_background_color(&color).unwrap();
+    }
+
+    /// The same for a picture: `RUNWA_TEST_PICTURE=<file>`.
+    #[test]
+    #[ignore]
+    fn live_desktop_picture() {
+        let path = std::env::var("RUNWA_TEST_PICTURE").expect("RUNWA_TEST_PICTURE");
+        super::set_desktop_background_picture(&path).unwrap();
+    }
+
+    #[test]
+    fn a_missing_picture_is_an_error() {
+        assert!(super::set_desktop_background_picture(r"C:\no such picture.png").is_err());
     }
 
     #[test]

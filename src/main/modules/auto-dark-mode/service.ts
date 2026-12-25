@@ -3,8 +3,10 @@ import type { Settings } from '@shared/types'
 import {
   AUTO_DARK_MODE_ID,
   AUTO_DARK_MODE_MODE_KEY,
+  backgroundFor,
   isHexColor,
   readAutoDarkModeConfig,
+  sameWindowsBackground,
   type AutoDarkModeConfig
 } from '@shared/auto-dark-mode'
 import { notifications } from '../notifications/service'
@@ -12,6 +14,7 @@ import { settingsStore } from '../../settings-store'
 import {
   getSystemTheme,
   setWindowsDesktopBackgroundColor,
+  setWindowsDesktopBackgroundPicture,
   setSystemTheme,
   type SystemTheme
 } from './system-theme'
@@ -245,12 +248,8 @@ class AutoDarkModeService {
     const nextBackgroundColorError = result.backgroundColorError ?? null
     const windowsBackgroundUnchanged =
       process.platform !== 'win32' ||
-      (this.config?.manageWindowsBackground ===
-        result.config.manageWindowsBackground &&
-        this.config.lightBackgroundColor ===
-          result.config.lightBackgroundColor &&
-        this.config.darkBackgroundColor ===
-          result.config.darkBackgroundColor &&
+      (this.config !== null &&
+        sameWindowsBackground(this.config, result.config) &&
         this.backgroundColorError === nextBackgroundColorError)
 
     // SettingsStore emits for every module. Preserve the active boundary and
@@ -296,7 +295,7 @@ class AutoDarkModeService {
         previousEnabled &&
         previousConfig !== null &&
         result.config.manageWindowsBackground &&
-        windowsBackgroundConfigChanged(previousConfig, result.config)
+        !sameWindowsBackground(previousConfig, result.config)
       this.pendingReconcile = Promise.resolve(null)
       if (shouldSyncBackground) {
         void this.syncManualWindowsBackground(revision)
@@ -465,20 +464,21 @@ class AutoDarkModeService {
       return true
     }
 
-    const color =
-      theme === 'light'
-        ? config.lightBackgroundColor
-        : config.darkBackgroundColor
-    if (!isHexColor(color)) {
+    const background = backgroundFor(config, theme)
+    if ('color' in background && !isHexColor(background.color)) {
       console.warn(
         `[auto-dark-mode] skipped invalid ${theme} desktop background color:`,
-        color
+        background.color
       )
       return false
     }
 
     try {
-      await setWindowsDesktopBackgroundColor(color, { signal })
+      if ('picture' in background) {
+        await setWindowsDesktopBackgroundPicture(background.picture, { signal })
+      } else {
+        await setWindowsDesktopBackgroundColor(background.color, { signal })
+      }
       return true
     } catch (error) {
       console.warn(
@@ -627,15 +627,5 @@ class ThemeOperationCancelledError extends Error {
   }
 }
 
-function windowsBackgroundConfigChanged(
-  previous: AutoDarkModeConfig,
-  next: AutoDarkModeConfig
-): boolean {
-  return (
-    previous.manageWindowsBackground !== next.manageWindowsBackground ||
-    previous.lightBackgroundColor !== next.lightBackgroundColor ||
-    previous.darkBackgroundColor !== next.darkBackgroundColor
-  )
-}
 
 export const autoDarkModeService = new AutoDarkModeService()

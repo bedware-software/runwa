@@ -2,6 +2,11 @@
 
 import type { ModuleConfigValue, ModuleSettings, Settings } from '@shared/types'
 import { CLOUD_SYNC_ID } from '@shared/cloud-sync'
+import {
+  AUTO_DARK_MODE_DARK_BACKGROUND_PICTURE_KEY,
+  AUTO_DARK_MODE_ID,
+  AUTO_DARK_MODE_LIGHT_BACKGROUND_PICTURE_KEY
+} from '@shared/auto-dark-mode'
 import { settingsStore } from '../../settings-store'
 import { userCommandsStore } from '../user-commands/store'
 import { flashcardsStore } from '../flashcards/store'
@@ -22,12 +27,16 @@ const HOTSTRINGS_ID = 'hotstrings'
 
 /**
  * Module config keys that stay on this machine. `decksFolder` is the pre-Cloud-Sync decks
- * folder, a path on this disk (see flashcards/service.ts),
+ * folder, a path on this disk (see flashcards/service.ts), as are Auto Dark Mode's pictures,
  * Free3's `written` mirrors what this machine flashed to its remote, and the hotstring rules
  * travel in their own category — shared by every OS, unlike the rest of the module settings.
  */
 const LOCAL_CONFIG_KEYS: Record<string, readonly string[]> = {
   flashcards: ['decksFolder'],
+  [AUTO_DARK_MODE_ID]: [
+    AUTO_DARK_MODE_LIGHT_BACKGROUND_PICTURE_KEY,
+    AUTO_DARK_MODE_DARK_BACKGROUND_PICTURE_KEY
+  ],
   'free3-remote': ['written'],
   [HOTSTRINGS_ID]: [HOTSTRINGS_RULES_KEY]
 }

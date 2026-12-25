@@ -1,16 +1,18 @@
 import { useEffect, useState } from 'react'
 import {
   AUTO_DARK_MODE_DARK_BACKGROUND_COLOR_KEY,
+  AUTO_DARK_MODE_DARK_BACKGROUND_PICTURE_KEY,
   AUTO_DARK_MODE_DARK_TIME_KEY,
   AUTO_DARK_MODE_ID,
   AUTO_DARK_MODE_LIGHT_BACKGROUND_COLOR_KEY,
+  AUTO_DARK_MODE_LIGHT_BACKGROUND_PICTURE_KEY,
   AUTO_DARK_MODE_LIGHT_TIME_KEY,
   AUTO_DARK_MODE_MANAGE_WINDOWS_BACKGROUND_KEY,
   AUTO_DARK_MODE_MODE_KEY,
   readAutoDarkModeConfig,
   type AutoDarkModeMode
 } from '@shared/auto-dark-mode'
-import { ChoiceCards, ColorField, InputField, Notice, Panel, PanelRow, SectionTitle } from '@bedware/ui'
+import { Button, ChoiceCards, ColorField, InputField, Notice, Panel, PanelRow, SectionTitle } from '@bedware/ui'
 import type { ModuleConfigValue } from '@shared/types'
 import { AlertTriangle } from '@/lib/lucide-icons'
 import { CURRENT_OS } from '@/lib/platform'
@@ -133,7 +135,7 @@ export function AutoDarkModeSection() {
         <Panel>
           <PanelRow
             title="Desktop background"
-            description="Use a solid color that follows the active light or dark theme."
+            description="Use a picture or a solid color that follows the active light or dark theme, on every virtual desktop."
           >
             <Toggle vimItem="adm:background"
               checked={config.manageWindowsBackground}
@@ -146,6 +148,20 @@ export function AutoDarkModeSection() {
               size="sm"
             />
           </PanelRow>
+          <PictureRow
+            label="Light theme picture"
+            value={config.lightBackgroundPicture}
+            onChange={(value) =>
+              patch({ [AUTO_DARK_MODE_LIGHT_BACKGROUND_PICTURE_KEY]: value })
+            }
+          />
+          <PictureRow
+            label="Dark theme picture"
+            value={config.darkBackgroundPicture}
+            onChange={(value) =>
+              patch({ [AUTO_DARK_MODE_DARK_BACKGROUND_PICTURE_KEY]: value })
+            }
+          />
           <ColorRow
             label="Light theme background"
             value={config.lightBackgroundColor}
@@ -165,9 +181,9 @@ export function AutoDarkModeSection() {
             }
           />
           <p className="border-t border-border px-4 py-2.5 text-[11px] leading-relaxed text-muted-foreground">
-            Turning this on hides the current picture or slideshow. Turning it
-            off stops future changes but does not restore the previous
-            wallpaper.
+            A theme without a picture uses its color. Turning this on replaces
+            the current picture or slideshow. Turning it off stops future
+            changes but does not restore the previous wallpaper.
           </p>
           {backgroundColorError && (
             <Notice
@@ -235,6 +251,51 @@ function TimeRow({
         boxClassName="w-28 px-2"
         className="text-center text-sm font-medium"
       />
+    </PanelRow>
+  )
+}
+
+function PictureRow({
+  label,
+  value,
+  onChange
+}: {
+  label: string
+  value: string
+  onChange: (value: string) => void
+}) {
+  const choose = async (): Promise<void> => {
+    const picked = await window.electronAPI.chooseDesktopPicture(value)
+    if (picked) onChange(picked)
+  }
+
+  return (
+    <PanelRow
+      title={label}
+      description={value ? value.split(/[\\/]/).pop() : 'None'}
+      tip={value || undefined}
+    >
+      <div className="flex shrink-0 items-center gap-2">
+        {value && (
+          <Button
+            data-vim-item={`adm:picture-remove:${label}`}
+            size="sm"
+            variant="quiet-danger"
+            aria-label={`Remove: ${label}`}
+            onClick={() => onChange('')}
+          >
+            Remove
+          </Button>
+        )}
+        <Button
+          data-vim-item={`adm:picture:${label}`}
+          size="sm"
+          aria-label={`Choose: ${label}`}
+          onClick={() => void choose()}
+        >
+          Choose…
+        </Button>
+      </div>
     </PanelRow>
   )
 }

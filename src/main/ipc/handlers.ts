@@ -50,6 +50,7 @@ import { qualityFromAnswer } from '../modules/flashcards/srs'
 import { free3Status, free3Write } from '../modules/free3-remote/remote'
 import { notificationsCliInfo } from '../modules/notifications'
 import type { CloudSyncInfo } from '@shared/cloud-sync'
+import { BACKGROUND_PICTURE_EXTENSIONS } from '@shared/auto-dark-mode'
 import {
   getSyncInfo,
   isUsableDir,
@@ -598,6 +599,22 @@ export function registerIpcHandlers(): void {
     await restartSync()
     return getSyncInfo()
   }
+
+  ipcMain.handle(
+    'auto-dark-mode:choose-picture',
+    async (event, current: unknown): Promise<string | null> => {
+      const win = settingsWindow.getBrowserWindow()
+      assertSenderWindow(event, win, 'Choosing a desktop picture')
+      const picked = await dialog.showOpenDialog(win!, {
+        title: 'Choose desktop picture',
+        filters: [{ name: 'Pictures', extensions: BACKGROUND_PICTURE_EXTENSIONS }],
+        properties: ['openFile'],
+        defaultPath:
+          typeof current === 'string' && current ? current : app.getPath('pictures')
+      })
+      return picked.canceled ? null : (picked.filePaths[0] ?? null)
+    }
+  )
 
   ipcMain.handle('cloud-sync:get-info', async (): Promise<CloudSyncInfo> => getSyncInfo())
 

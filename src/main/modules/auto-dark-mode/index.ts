@@ -1,9 +1,11 @@
 import type { ModuleManifest } from '@shared/types'
 import {
   AUTO_DARK_MODE_DARK_BACKGROUND_COLOR_KEY,
+  AUTO_DARK_MODE_DARK_BACKGROUND_PICTURE_KEY,
   AUTO_DARK_MODE_DARK_TIME_KEY,
   AUTO_DARK_MODE_ID,
   AUTO_DARK_MODE_LIGHT_BACKGROUND_COLOR_KEY,
+  AUTO_DARK_MODE_LIGHT_BACKGROUND_PICTURE_KEY,
   AUTO_DARK_MODE_LIGHT_TIME_KEY,
   AUTO_DARK_MODE_MANAGE_WINDOWS_BACKGROUND_KEY,
   AUTO_DARK_MODE_MODE_KEY,
@@ -53,7 +55,7 @@ const MANIFEST: ModuleManifest = {
       key: AUTO_DARK_MODE_MANAGE_WINDOWS_BACKGROUND_KEY,
       label: 'Change desktop background with theme',
       description:
-        'Use a separate solid desktop color for the light and dark themes.',
+        'Use a separate desktop picture or solid color for the light and dark themes.',
       defaultValue: DEFAULT_AUTO_DARK_MODE_CONFIG.manageWindowsBackground,
       os: 'windows'
     },
@@ -69,6 +71,20 @@ const MANIFEST: ModuleManifest = {
       key: AUTO_DARK_MODE_DARK_BACKGROUND_COLOR_KEY,
       label: 'Dark theme background',
       defaultValue: DEFAULT_AUTO_DARK_MODE_CONFIG.darkBackgroundColor,
+      os: 'windows'
+    },
+    {
+      type: 'text',
+      key: AUTO_DARK_MODE_LIGHT_BACKGROUND_PICTURE_KEY,
+      label: 'Light theme picture',
+      defaultValue: DEFAULT_AUTO_DARK_MODE_CONFIG.lightBackgroundPicture,
+      os: 'windows'
+    },
+    {
+      type: 'text',
+      key: AUTO_DARK_MODE_DARK_BACKGROUND_PICTURE_KEY,
+      label: 'Dark theme picture',
+      defaultValue: DEFAULT_AUTO_DARK_MODE_CONFIG.darkBackgroundPicture,
       os: 'windows'
     }
   ]

@@ -202,6 +202,9 @@ const api: ElectronAPI = {
     ipcRenderer.invoke('flashcards:reset-deck', deckId),
   flashcardsGetDecksFolder: (): Promise<FlashcardsDecksFolderView> =>
     ipcRenderer.invoke('flashcards:get-decks-folder'),
+  /** Auto Dark Mode's picture dialog; `current` is where it opens. Null when cancelled. */
+  chooseDesktopPicture: (current: string): Promise<string | null> =>
+    ipcRenderer.invoke('auto-dark-mode:choose-picture', current),
   cloudSyncGetInfo: (): Promise<CloudSyncInfo> => ipcRenderer.invoke('cloud-sync:get-info'),
   cloudSyncChooseFolder: (): Promise<CloudSyncInfo | null> =>
     ipcRenderer.invoke('cloud-sync:choose-folder'),

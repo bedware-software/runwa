@@ -8,6 +8,13 @@ export const AUTO_DARK_MODE_MANAGE_WINDOWS_BACKGROUND_KEY =
 export const AUTO_DARK_MODE_LIGHT_BACKGROUND_COLOR_KEY =
   'lightBackgroundColor'
 export const AUTO_DARK_MODE_DARK_BACKGROUND_COLOR_KEY = 'darkBackgroundColor'
+export const AUTO_DARK_MODE_LIGHT_BACKGROUND_PICTURE_KEY =
+  'lightBackgroundPicture'
+export const AUTO_DARK_MODE_DARK_BACKGROUND_PICTURE_KEY =
+  'darkBackgroundPicture'
+
+/** What the wallpaper picker offers: formats both Explorer and WinRust decode. */
+export const BACKGROUND_PICTURE_EXTENSIONS = ['png', 'jpg', 'jpeg', 'bmp']
 
 export type AutoDarkModeMode = 'scheduled' | 'manual'
 
@@ -18,6 +25,9 @@ export interface AutoDarkModeConfig {
   manageWindowsBackground: boolean
   lightBackgroundColor: string
   darkBackgroundColor: string
+  /** Path of a picture shown instead of the color; empty for the color. */
+  lightBackgroundPicture: string
+  darkBackgroundPicture: string
 }
 
 export const DEFAULT_AUTO_DARK_MODE_CONFIG: Readonly<AutoDarkModeConfig> = {
@@ -30,7 +40,9 @@ export const DEFAULT_AUTO_DARK_MODE_CONFIG: Readonly<AutoDarkModeConfig> = {
   // Opt-in so an upgrade never hides an existing picture or slideshow.
   manageWindowsBackground: false,
   lightBackgroundColor: '#FFFFFF',
-  darkBackgroundColor: '#000000'
+  darkBackgroundColor: '#000000',
+  lightBackgroundPicture: '',
+  darkBackgroundPicture: ''
 }
 
 export interface AutoDarkModeConfigResult {
@@ -50,6 +62,32 @@ export function isLocalTime(value: unknown): value is string {
 
 export function isHexColor(value: unknown): value is string {
   return typeof value === 'string' && HEX_COLOR_RE.test(value)
+}
+
+/** The background one theme asks for: its picture if it has one, else its color. */
+export function backgroundFor(
+  config: AutoDarkModeConfig,
+  theme: 'light' | 'dark'
+): { picture: string } | { color: string } {
+  const [picture, color] =
+    theme === 'light'
+      ? [config.lightBackgroundPicture, config.lightBackgroundColor]
+      : [config.darkBackgroundPicture, config.darkBackgroundColor]
+  return picture ? { picture } : { color }
+}
+
+/** True when both configs lead to the same Windows desktop in either theme. */
+export function sameWindowsBackground(
+  a: AutoDarkModeConfig,
+  b: AutoDarkModeConfig
+): boolean {
+  return (
+    a.manageWindowsBackground === b.manageWindowsBackground &&
+    a.lightBackgroundColor === b.lightBackgroundColor &&
+    a.darkBackgroundColor === b.darkBackgroundColor &&
+    a.lightBackgroundPicture === b.lightBackgroundPicture &&
+    a.darkBackgroundPicture === b.darkBackgroundPicture
+  )
 }
 
 interface ReadAutoDarkModeConfigOptions {
@@ -116,13 +154,20 @@ export function readAutoDarkModeConfig(
         ? rawDarkBackgroundColor.toUpperCase()
         : ''
 
+  const picture = (key: string): string => {
+    const raw = values?.[key]
+    return typeof raw === 'string' ? raw : ''
+  }
+
   const config: AutoDarkModeConfig = {
     mode,
     lightTime,
     darkTime,
     manageWindowsBackground,
     lightBackgroundColor,
-    darkBackgroundColor
+    darkBackgroundColor,
+    lightBackgroundPicture: picture(AUTO_DARK_MODE_LIGHT_BACKGROUND_PICTURE_KEY),
+    darkBackgroundPicture: picture(AUTO_DARK_MODE_DARK_BACKGROUND_PICTURE_KEY)
   }
 
   if (rawMode !== undefined && rawMode !== 'scheduled' && rawMode !== 'manual') {

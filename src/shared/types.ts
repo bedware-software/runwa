@@ -946,6 +946,8 @@ export interface ElectronAPI {
    * user cancels. */
 
   /** Drop the custom folder and go back to `<userData>/decks`. */
+  /** Auto Dark Mode's picture dialog; `current` is where it opens. Null when cancelled. */
+  chooseDesktopPicture: (current: string) => Promise<string | null>
   cloudSyncGetInfo: () => Promise<import('./cloud-sync').CloudSyncInfo>
   /** Native picker, then main's checks and questions; null when nothing was chosen. */
   cloudSyncChooseFolder: () => Promise<import('./cloud-sync').CloudSyncInfo | null>
